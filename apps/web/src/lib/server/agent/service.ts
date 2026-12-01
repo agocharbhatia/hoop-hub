@@ -1700,6 +1700,7 @@ function applyRequestedSeason(
 		season = parsed.request.query.filters.season;
 		if (season === 'current') season = seasonForDate(now);
 		if (!season) season = context.requestedSeason ?? seasonForDate(now);
+		parsed.request.query.filters.season = season;
 	} else if ('endpointId' in parsed.request) {
 		const endpointId = parsed.request.endpointId;
 		const endpoint = listEndpointCatalog().find((entry) => entry.endpointId === endpointId);

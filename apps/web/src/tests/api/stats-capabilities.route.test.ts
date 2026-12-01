@@ -113,7 +113,7 @@ describe('GET /api/stats/capabilities', () => {
 			[
 				{
 					key: 'lookup/player',
-					metrics: ['ast', 'reb', 'pts'],
+					metrics: ['ast', 'reb', 'pts', 'gp', 'min', 'fg_pct'],
 					orderBy: 'none',
 					metricSortDefaults: {},
 					defaultLimit: null,
