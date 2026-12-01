@@ -1699,7 +1699,6 @@ function applyRequestedSeason(
 	if (parsed.toolName === 'execute_semantic_query') {
 		season = parsed.request.query.filters.season;
 		if (season === 'current') season = seasonForDate(now);
-		if (season === seasonForDate(now)) parsed.request.query.filters.season = null;
 		if (!season) season = context.requestedSeason ?? seasonForDate(now);
 	} else if ('endpointId' in parsed.request) {
 		const endpointId = parsed.request.endpointId;

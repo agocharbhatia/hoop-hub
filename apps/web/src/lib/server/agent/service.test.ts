@@ -828,7 +828,7 @@ describe('createDynamicQueryAgent', () => {
 		assert.deepEqual(response.warnings, [
 			{
 				code: 'video_coverage_partial',
-				message: 'NBA did not return video links for 1 of 2 matching plays; 1 joined clip is available.'
+				message: 'NBA returned video links, but we could not match them to 1 of 2 matching plays; 1 joined clip is available.'
 			}
 		]);
 	});

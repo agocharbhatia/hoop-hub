@@ -24,7 +24,7 @@ export const CORE_BOXSCORE_METRICS: MetricDefinition[] = [
 	},
 	{
 		id: 'gp',
-		aliases: ['games played', 'games', 'gp'],
+		aliases: ['games played', 'gp'],
 		allowedIntents: ['player_lookup'],
 		allowedEntityScopes: ['player'],
 		requiredSources: ['leaguedashplayerstats']

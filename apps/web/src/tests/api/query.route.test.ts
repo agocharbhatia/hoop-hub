@@ -446,7 +446,7 @@ describe('POST /api/query', () => {
 		assert.doesNotMatch(payload.answer, /99/);
 		assert.ok(payload.warnings.some((warning) => warning.code === 'stale_source_data'));
 		assert.equal(semanticTool?.response.ok, true);
-		assert.equal((semanticTool?.request.query as { filters: { season: string | null } }).filters.season, null);
+		assert.equal((semanticTool?.request.query as { filters: { season: string | null } }).filters.season, '2026-27');
 		assert.equal(trace.sourceCalls[0]?.stale, true);
 		assert.equal(trace.sourceCalls[0]?.cacheStatus, 'stale_hit');
 	});
