@@ -23,6 +23,27 @@ export const CORE_BOXSCORE_METRICS: MetricDefinition[] = [
 		requiredSources: ['leagueleaders', 'playergamelog']
 	},
 	{
+		id: 'gp',
+		aliases: ['games played', 'games', 'gp'],
+		allowedIntents: ['player_lookup'],
+		allowedEntityScopes: ['player'],
+		requiredSources: ['leaguedashplayerstats']
+	},
+	{
+		id: 'min',
+		aliases: ['minutes per game', 'minutes', 'mpg'],
+		allowedIntents: ['player_lookup'],
+		allowedEntityScopes: ['player'],
+		requiredSources: ['leaguedashplayerstats']
+	},
+	{
+		id: 'fg_pct',
+		aliases: ['field goal percentage', 'field goal percent', 'fg percentage', 'fg percent', 'fg pct', 'fg%'],
+		allowedIntents: ['player_lookup'],
+		allowedEntityScopes: ['player'],
+		requiredSources: ['leaguedashplayerstats']
+	},
+	{
 		id: 'wins',
 		aliases: ['win', 'wins', 'victories'],
 		allowedIntents: ['team_lookup'],

@@ -524,7 +524,8 @@ function buildFallbackSourceCalls(endpointIds: string[]): TraceSourceCall[] {
 }
 
 async function executeEndpointRequests(
-	requests: EndpointFetchRequest[]
+	requests: EndpointFetchRequest[],
+	now: Date
 ): Promise<RetrievalOutcome> {
 	const sourceCalls: TraceSourceCall[] = [];
 	const citations: Citation[] = [];
@@ -548,6 +549,7 @@ async function executeEndpointRequests(
 		try {
 			result = await fetchStatsEndpointWithCache({
 				...request,
+				now,
 				allowLiveFetch: false
 			});
 		} catch (error) {
@@ -1861,7 +1863,7 @@ export async function executeSemanticQuery(request: SemanticQueryRequest, now: D
 		return makeResponse(analysis.type, null, [], analysis.resolvedQuery, 'nightly', [], [analysis.warning], traceId);
 	}
 
-	const retrieval = await executeEndpointRequests(buildEndpointRequests(analysis));
+	const retrieval = await executeEndpointRequests(buildEndpointRequests(analysis), now);
 	const computeStartedAt = performance.now();
 	const missingPayloadWarning = buildMissingPayloadWarning(retrieval);
 	const missingLookupRowWarning = buildMissingLookupRowWarning(analysis, retrieval);

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import type { QueryAnswerResponse } from '$lib/contracts/answer-response';
+import type { QueryAnswerAgentToolResult, QueryAnswerResponse } from '$lib/contracts/answer-response';
 import type { DynamicAgentQueryTraceResponse } from '$lib/contracts/query-trace';
+import { normalizeEndpointParams } from '$lib/server/data/adapters';
+import { getEndpointCatalogEntry } from '$lib/server/data/catalog';
 import type { EndpointFetchResult, StatsEndpointFetcher } from '$lib/server/data/adapters/stats-endpoint-client';
 import { createDynamicQueryAgent } from '$lib/server/agent/service';
 import type {
@@ -11,7 +13,8 @@ import type {
 	DynamicAgentPlayerDirectory,
 	DynamicAgentTeamDirectory
 } from '$lib/server/agent/types';
-import { resetDataStoreForTests } from '$lib/server/data/store';
+import { buildRawEndpointCacheKey, getDataStore, resetDataStoreForTests, stableStringify } from '$lib/server/data/store';
+import { buildLeagueWidePlayerRankingRequest } from '$lib/server/nightly/current-season';
 import {
 	POST,
 	_setDefaultDynamicAgentFactoryForTests,
@@ -147,12 +150,59 @@ function createFakeTeamDirectory(): DynamicAgentTeamDirectory {
 	};
 }
 
-function createAgentWithModel(model: DynamicAgentAdapter, endpointFetcher: StatsEndpointFetcher) {
+function createAgentWithModel(
+	model: DynamicAgentAdapter,
+	endpointFetcher: StatsEndpointFetcher,
+	options: { now?: () => Date; playerDirectory?: DynamicAgentPlayerDirectory } = {}
+) {
 	return createDynamicQueryAgent({
 		model,
 		endpointFetcher,
-		playerDirectory: createFakePlayerDirectory(),
-		teamDirectory: createFakeTeamDirectory()
+		playerDirectory: options.playerDirectory ?? createFakePlayerDirectory(),
+		teamDirectory: createFakeTeamDirectory(),
+		...(options.now ? { now: options.now } : {})
+	});
+}
+
+function createRegressionPlayerDirectory(): DynamicAgentPlayerDirectory {
+	const players = [
+		{ playerId: '1630567', canonicalName: 'Scottie Barnes', normalizedName: 'scottie barnes', teamId: '1610612761' },
+		{ playerId: '202695', canonicalName: 'Kawhi Leonard', normalizedName: 'kawhi leonard', teamId: '1610612746' }
+	];
+	return {
+		ensureAvailable: () => ({ ok: true }),
+		findByNameOrAlias(name) {
+			return players.filter((player) => player.canonicalName.toLowerCase() === name.toLowerCase()).map((player) => ({
+				...player, snapshotVersion: 'regression-test', importedAt: '2026-11-30T00:00:00.000Z'
+			}));
+		}
+	};
+}
+
+function seedStaleCurrentSeasonPlayerStats(now: Date) {
+	const request = buildLeagueWidePlayerRankingRequest('2026-27', 'Regular Season');
+	const params = normalizeEndpointParams(request.endpointId, request.params);
+	const endpoint = getEndpointCatalogEntry(request.endpointId);
+	assert.ok(endpoint, 'The league-wide player stats endpoint must be registered.');
+	const snapshotDate = now.toISOString().slice(0, 10);
+	const paramsJson = stableStringify(params);
+	const payload = {
+		resultSets: [{
+			name: 'LeagueDashPlayerStats',
+			headers: ['PLAYER_ID', 'PLAYER_NAME', 'TEAM_ID', 'GP', 'MIN', 'PTS', 'REB', 'AST', 'FG_PCT'],
+			rowSet: [['1630567', 'Scottie Barnes', 1610612761, 14, 34.7, 26.6, 6.8, 4.9, 0.503]]
+		}]
+	};
+	getDataStore().putRawEndpointCache({
+		cacheKey: buildRawEndpointCacheKey({ endpointId: request.endpointId, params, parserVersion: endpoint.parserVersion, snapshotDate }),
+		endpointId: request.endpointId,
+		paramsJson,
+		payloadJson: JSON.stringify(payload),
+		fetchedAt: `${snapshotDate}T08:00:00.000Z`,
+		expiresAt: `${snapshotDate}T09:00:00.000Z`,
+		snapshotDate,
+		parserVersion: endpoint.parserVersion,
+		isProvisional: false
 	});
 }
 
@@ -362,5 +412,97 @@ describe('POST /api/query', () => {
 			['resolve_players', 'call_nba_stats_endpoint']
 		);
 		assert.equal(payload.artifacts[0]?.type, 'table');
+	});
+
+	test('returns Scottie Barnes current-season stats from the verified semantic row through /api/query', async () => {
+		const now = new Date('2026-11-30T10:00:00.000Z');
+		seedStaleCurrentSeasonPlayerStats(now);
+		const model = createScriptedModel([
+			toolCall('resolve-scottie', 'resolve_players', { names: ['Scottie Barnes'] }),
+			toolCall('scottie-stats', 'execute_semantic_query', {
+				query: {
+					operation: 'lookup', entity: 'player', subject: { ids: ['1630567'] },
+					metrics: ['pts', 'reb', 'ast', 'gp', 'min', 'fg_pct'],
+					filters: { season: '2026-27', seasonType: 'Regular Season' }, outputMode: 'table'
+				}
+			}),
+			finalResponse({ answer: 'Scottie Barnes has 99 points and 99 rebounds per game.', artifacts: [{ type: 'table', shape: 'table', columns: [], rows: [] }], warnings: [] })
+		]);
+		const agent = createAgentWithModel(model, async () => {
+			assert.fail('Semantic lookup must use the seeded cache and must not call the live endpoint fetcher.');
+		}, { now: () => now, playerDirectory: createRegressionPlayerDirectory() });
+		_setQueryRouteDependenciesForTests({ answerQuestion: agent.answerQuestion });
+
+		const response = await POST(createPostEvent(JSON.stringify({ question: 'Scottie Barnes stats this season' })));
+		const payload = (await parseJson(response)) as QueryAnswerResponse;
+		const traceResponse = await GET(createTraceEvent(payload.traceId));
+		const trace = (await parseJson(traceResponse)) as DynamicAgentQueryTraceResponse;
+		const semanticTool = payload.toolResults.find((result) => result.toolName === 'execute_semantic_query') as QueryAnswerAgentToolResult | undefined;
+
+		assert.equal(response.status, 200);
+		assert.equal(payload.status, 'ok');
+		assert.match(payload.answer, /Scottie Barnes — 2026-27 Regular Season/);
+		assert.match(payload.answer, /26\.6 PPG, 6\.8 RPG, 4\.9 APG, 14 GP, 34\.7 MPG, 50\.3% FG/);
+		assert.doesNotMatch(payload.answer, /99/);
+		assert.ok(payload.warnings.some((warning) => warning.code === 'stale_source_data'));
+		assert.equal(semanticTool?.response.ok, true);
+		assert.equal((semanticTool?.request.query as { filters: { season: string | null } }).filters.season, null);
+		assert.equal(trace.sourceCalls[0]?.stale, true);
+		assert.equal(trace.sourceCalls[0]?.cacheStatus, 'stale_hit');
+	});
+
+	test('reports returned but unmatchable Kawhi video links through /api/query', async () => {
+		const model = createScriptedModel([
+			toolCall('resolve-kawhi', 'resolve_players', { names: ['Kawhi Leonard'] }),
+			toolCall('kawhi-clips', 'find_video_clips', {
+				playerId: '202695', season: '2025-26', seasonType: 'Regular Season', eventType: 'custom_shot',
+				customShot: { result: 'made', shotValue: 3, actionFamily: 'pull_up' }
+			}),
+			finalResponse({ answer: 'The NBA did not return video links.', artifacts: [], warnings: [] })
+		]);
+		const gamebookGameId = '0022500952';
+		const otherShotGameId = '0022500001';
+		const shotPayload = { resultSets: [{ name: 'Shot_Chart_Detail', headers: [
+			'GAME_ID', 'GAME_EVENT_ID', 'PLAYER_ID', 'GAME_DATE', 'SHOT_MADE_FLAG', 'SHOT_TYPE', 'ACTION_TYPE', 'SHOT_DISTANCE', 'LOC_X', 'LOC_Y'
+		], rowSet: Array.from({ length: 64 }, (_, index) => {
+			// The NBA game book confirms these two makes in this game. It does not publish GAME_EVENT_ID,
+			// so the event IDs below are fixture keys and do not claim to identify playable media.
+			if (index === 0) return [gamebookGameId, '1', '202695', '20260311', 1, '3PT Field Goal', 'Pullup Jump Shot', 27, 20, 200];
+			if (index === 1) return [gamebookGameId, '2', '202695', '20260311', 1, '3PT Field Goal', 'FB Running Pullup Shot', 25, 18, 205];
+			return [otherShotGameId, String(index + 1), '202695', '20251101', 1, '3PT Field Goal', 'Pullup Jump Shot', 24, 20, 200];
+		}) }] };
+		// This is an actual NBA media URL already present in the local Kawhi 2025-26 cache; its event is unrelated to the filtered fixture rows.
+		const unrelatedGameId = '0022500027';
+		const videoPayload = { resultSets: {
+			Meta: { videoUrls: [{ murl: 'https://videos.nba.com/nba/pbp/media/2025/10/31/0022500027/18/6a9083a3-0a5c-a758-fea6-a1daa5d90e08_960x540.mp4' }] },
+			playlist: [{ gi: unrelatedGameId, ei: '18', y: 2025, m: 10, d: 31, dsc: "Leonard 11' Running Jump Shot (2 PTS) (Harden 1 AST)" }]
+		} };
+		const endpointFetcher: StatsEndpointFetcher = async ({ endpointId }) => ({
+			endpointId,
+			payload: endpointId === 'shotchartdetail' ? shotPayload : videoPayload,
+			cacheStatus: 'miss', sourceStatus: 'ok', latencyMs: 1, stale: false, isProvisional: false, parserVersion: 'v1'
+		});
+		const agent = createAgentWithModel(model, endpointFetcher, { playerDirectory: createRegressionPlayerDirectory() });
+		_setQueryRouteDependenciesForTests({ answerQuestion: agent.answerQuestion });
+
+		const response = await POST(createPostEvent(JSON.stringify({ question: 'Kawhi Leonard pull-up three-point makes 2025-26' })));
+		const payload = (await parseJson(response)) as QueryAnswerResponse;
+		const clipResult = payload.toolResults.find((result) => result.toolName === 'find_video_clips') as QueryAnswerAgentToolResult | undefined;
+		const playlist = payload.artifacts.find((artifact) => artifact.type === 'video_playlist');
+		const shotChart = payload.artifacts.find((artifact) => artifact.type === 'shot_chart');
+
+		assert.equal(response.status, 200);
+		assert.equal(payload.status, 'coverage_gap');
+		assert.match(payload.answer, /64 matching plays for Kawhi Leonard/);
+		assert.match(payload.answer, /NBA returned video links, but I could not match them/);
+		assert.doesNotMatch(payload.answer, /NBA did not return video links/);
+		assert.equal(clipResult?.response.ok, true);
+		assert.equal((clipResult?.response.data as { matchingShotEventCount: number }).matchingShotEventCount, 64);
+		assert.equal((clipResult?.response.data as { videoAvailability: string }).videoAvailability, 'association_failed');
+		assert.equal(playlist?.type === 'video_playlist' ? playlist.clips.length : -1, 0);
+		assert.equal(playlist?.type === 'video_playlist' ? playlist.coverage?.videoAvailability : null, 'association_failed');
+		assert.equal(shotChart?.type === 'shot_chart' ? shotChart.shots.length : -1, 64);
+		assert.deepEqual(shotChart?.type === 'shot_chart' ? shotChart.shots.filter((shot) => shot.gameId === gamebookGameId).map((shot) => shot.label) : [], ['Pullup Jump Shot', 'FB Running Pullup Shot']);
+		assert.match(payload.warnings[0]?.message ?? '', /returned video links.*could not match/);
 	});
 });

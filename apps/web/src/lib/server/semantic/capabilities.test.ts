@@ -72,7 +72,7 @@ describe('semantic capability registry', () => {
 					key: 'lookup/player',
 					subjectRule: 'exactly_one',
 					outputModes: ['table'],
-					metrics: ['ast', 'reb', 'pts'],
+					metrics: ['ast', 'reb', 'pts', 'gp', 'min', 'fg_pct'],
 					orderBy: 'none',
 					metricSortDefaults: {},
 					defaultLimit: null,

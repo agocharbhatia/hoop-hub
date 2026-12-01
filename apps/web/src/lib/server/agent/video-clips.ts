@@ -11,6 +11,8 @@ export type ParsedVideoDetailsAssetClips = {
 	clips: VideoDetailsAssetClip[];
 	totalAvailable: number;
 	truncated: boolean;
+	hasVideoLinks: boolean;
+	hasVideoEvents: boolean;
 	videoLinksMissing: boolean;
 };
 
@@ -72,6 +74,8 @@ export function parseVideoDetailsAssetClips(
 			clips: normalizedMaxClips === null ? pairedClips : pairedClips.slice(0, normalizedMaxClips),
 			totalAvailable,
 			truncated: normalizedMaxClips !== null && totalAvailable > normalizedMaxClips,
+			hasVideoLinks: hasVideoLink,
+			hasVideoEvents: eventsByKey.size > 0,
 			// An event feed without links is distinct from a query with no matching plays.
 			videoLinksMissing: eventsByKey.size > 0 && !hasVideoLink
 		}

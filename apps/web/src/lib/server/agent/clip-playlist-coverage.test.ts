@@ -90,7 +90,7 @@ for (const videoFetchFailed of [false, true]) {
 		assert.equal(playlist?.type === 'video_playlist' ? playlist.coverage?.videoAvailability : null, issue);
 		const chart = response.artifacts.find((artifact) => artifact.type === 'shot_chart');
 		assert.equal(chart?.type === 'shot_chart' ? chart.shots.length : 0, 64);
-		assert.match(response.warnings[0]?.message ?? '', videoFetchFailed ? /could not retrieve/ : /did not return video links/);
+		assert.match(response.warnings[0]?.message ?? '', videoFetchFailed ? /could not verify current video links/ : /did not return video links/);
 		assert.doesNotMatch(response.warnings[0]?.message ?? '', /Video is unavailable/);
 	});
 }

@@ -17,6 +17,9 @@ type ComparisonPayload = {
 
 const PLAYER_METRIC_COLUMNS: Record<string, string> = {
 	ast: 'AST',
+	fg_pct: 'FG_PCT',
+	gp: 'GP',
+	min: 'MIN',
 	pts: 'PTS',
 	reb: 'REB'
 };

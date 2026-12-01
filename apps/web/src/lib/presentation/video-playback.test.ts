@@ -27,7 +27,9 @@ test('empty playlists explain lookup failures without asserting footage does not
 	const coverage = { matchingShotEventCount: 64, joinedClipCount: 0, returnedClipCount: 0, missingVideoCount: 64, playlistCapped: false };
 	assert.match(videoPlaylistEmptyMessage({ ...coverage, videoAvailability: 'links_missing' }), /NBA did not return video links/);
 	assert.match(videoPlaylistEmptyMessage({ ...coverage, videoAvailability: 'source_unavailable' }), /could not retrieve/);
+	assert.match(videoPlaylistEmptyMessage({ ...coverage, videoAvailability: 'association_failed' }), /returned video links.*could not match/);
+	assert.match(videoPlaylistEmptyMessage({ ...coverage, videoAvailability: 'response_unmatched' }), /response could not be matched/);
 	// Previously saved answers have coverage counts without the new lookup status.
-	assert.match(videoPlaylistEmptyMessage(coverage), /NBA did not return video links/);
+	assert.match(videoPlaylistEmptyMessage(coverage), /could not be verified/);
 	assert.equal(videoPlaylistEmptyMessage({ ...coverage, matchingShotEventCount: 0 }), 'No matching video clips were found.');
 });

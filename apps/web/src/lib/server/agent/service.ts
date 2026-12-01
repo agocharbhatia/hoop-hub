@@ -542,16 +542,23 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 			}));
 			const traceWarnings = mergeWarnings(executionContext.warnings, modelWarnings);
 			const shootingMissing = requestsShootingExplorer(question) && !groundedArtifacts.some(artifact => artifact.type === 'scatter_chart');
-			const status = groundingUnavailable || shootingMissing || splitUnavailable ? 'coverage_gap' : selectStatus(executionContext, traceWarnings);
+			const customShotCoverage = findLatestCustomShotCoverage(executionContext.toolResults);
+			const videoCoverageGap = Boolean(customShotCoverage && customShotCoverage.missingVideoCount > 0);
+			const status = groundingUnavailable || shootingMissing || splitUnavailable || videoCoverageGap ? 'coverage_gap' : selectStatus(executionContext, traceWarnings);
 			const publicWarnings = splitMissing ? [{ code: 'win_loss_split_not_computed', message: 'The requested win/loss averages could not be verified from complete game logs.' }]
 				: trendMissing ? [{ code: 'trend_not_computed', message: 'A verified trend comparison could not be calculated for this scope.' }] : selectPublicWarnings(status, verifiedSplit ? modelWarnings.filter((warning) => !['dynamic_agent_capability_limit', 'dynamic_agent_partial_data'].includes(warning.code)) : modelWarnings, executionContext.toolResults);
+			if (executionContext.sourceCalls.some((sourceCall) => sourceCall.stale)) {
+				publicWarnings.push({ code: 'stale_source_data', message: 'These results use a stored NBA data snapshot; newer source data could not be confirmed.' });
+			}
 			if (shootingMissing) publicWarnings.push({ code: 'shooting_population_unavailable', message: 'A complete shooting population could not be verified for this view.' });
 			if (splitUnavailable) publicWarnings.push({ code: 'split_population_unavailable', message: 'Complete comparable game logs could not be verified for the requested split.' });
 			const groundedAnswer = shootingMissing ? 'I could not verify a complete three-point volume and efficiency comparison for the requested scope.' : splitUnavailable ? 'I could not verify this split from complete comparable game logs.' : verifiedSplits.length ? verifiedSplits.map(splitComparisonAnswer).join(' ') : onlyPossessionResearch ? buildPossessionAnswer(executionContext.toolResults) : splitMissing ? 'I could not verify these win/loss averages from complete game logs for the requested scope.'
 				: splitScope && verifiedSplit ? buildVerifiedWinLossAnswer(splitScope, verifiedSplit)
 				: trendMissing ? 'I could not verify the trend for this scope.' : trendRequested || trendPopulations.length > 0
 				? buildVerifiedTrendAnswer(executionContext.toolResults, executionContext.resolvedPlayers)
-				: refinement?.kind === 'season_comparison' ? finalOutput.answer : reconcileDefenderLeaderboardAnswer(
+				: refinement?.kind === 'season_comparison' ? finalOutput.answer : buildVerifiedPlayerLookupAnswer(executionContext.toolResults) ?? reconcileCustomShotCoverageAnswer(
+				finalOutput.answer, executionContext.toolResults, executionContext.resolvedPlayers
+			) ?? reconcileDefenderLeaderboardAnswer(
 				reconcilePlayerMatchupAnswer(finalOutput.answer, executionContext.toolResults),
 				executionContext.toolResults
 			);
@@ -570,8 +577,8 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 				? executionContext.semanticStatuses.filter((status) => status === 'coverage_gap').length : 0;
 			const groundedVideoGapCount = executionContext.toolResults.filter((result) =>
 				result.toolName === 'find_video_clips' && result.response.ok && isPlainObject(result.response.data) &&
-				result.response.data.videoAvailability === 'source_unavailable' && Array.isArray(result.response.data.researchRows) &&
-				isPlainObject(result.response.data.shootingSummary) && typeof result.response.data.shootingSummary.attempts === 'number'
+				result.request.eventType === 'custom_shot' && typeof result.response.data.missingVideoCount === 'number' && result.response.data.missingVideoCount > 0 &&
+				Array.isArray(result.response.data.researchRows) && isPlainObject(result.response.data.shootingSummary) && typeof result.response.data.shootingSummary.attempts === 'number'
 			).length;
 			const recoveredProviderGapCount = executionContext.toolResults.filter((result) => result.toolName === 'analyze_possession_stats' && !result.response.ok &&
 				executionContext.toolResults.some((success) => success.toolName === result.toolName && success.response.ok && serializeClipRequest(success.request) === serializeClipRequest(result.request))).length;
@@ -1358,8 +1365,9 @@ async function executeToolCall(
 ): Promise<DynamicAgentChatMessage> {
 	const startedAt = nowMs();
 	// Server-held canonical scope can contain resolved seasons beyond the model-facing capability aliases.
-	let parsed: ParsedToolRequest = trustedReplay ? { ok: true, ...structuredClone(trustedReplay) } : parseToolRequest(toolCall);
-	if (parsed.ok) parsed = applyRequestedSeason(parsed, context, dependencies.now?.() ?? new Date());
+	const requestNow = dependencies.now?.() ?? new Date();
+	let parsed: ParsedToolRequest = trustedReplay ? { ok: true, ...structuredClone(trustedReplay) } : parseToolRequest(toolCall, requestNow);
+	if (parsed.ok) parsed = applyRequestedSeason(parsed, context, requestNow);
 	if (parsed.ok && parsed.toolName === 'analyze_possession_stats' && !trustedReplay) {
 		const conflict = findPossessionScopeConflict(context.question, parsed.request);
 		if (conflict) parsed = { ok: false, toolName: parsed.toolName, request: parsed.request, error: conflict };
@@ -1502,7 +1510,7 @@ function buildModelToolResponse(toolName: QueryAnswerAgentToolName, response: { 
 	return { ...response, data: { ...data, artifactsProvidedByServer: ['video_playlist', ...(Array.isArray(response.data.researchRows) ? ['shot_chart'] : [])] } };
 }
 
-function parseToolRequest(toolCall: DynamicAgentToolCall): ParsedToolRequest {
+function parseToolRequest(toolCall: DynamicAgentToolCall, now: Date = new Date()): ParsedToolRequest {
 	const toolName = isAgentToolName(toolCall.name) ? toolCall.name : null;
 	if (!toolName) {
 		return {
@@ -1535,10 +1543,14 @@ function parseToolRequest(toolCall: DynamicAgentToolCall): ParsedToolRequest {
 	}
 
 	if (toolName === 'execute_semantic_query') {
+		const rawFilters = isPlainObject(rawArguments.query) && isPlainObject(rawArguments.query.filters) ? rawArguments.query.filters : null;
+		const explicitCurrentSeason = Boolean(rawFilters && (rawFilters.season === 'current' || rawFilters.season === seasonForDate(now)));
+		if (rawFilters && explicitCurrentSeason) rawFilters.season = null;
 		const validation = validateSemanticQueryRequest(rawArguments);
 		if (!validation.ok) {
 			return { ok: false, toolName, request: rawArguments, error: validation.error };
 		}
+		if (explicitCurrentSeason) validation.value.query.filters.season = seasonForDate(now);
 		return { ok: true, toolName, request: validation.value };
 	}
 	if (toolName === 'compare_splits') {
@@ -1686,10 +1698,9 @@ function applyRequestedSeason(
 	let season: string | undefined | null;
 	if (parsed.toolName === 'execute_semantic_query') {
 		season = parsed.request.query.filters.season;
-		if (!season) {
-			season = context.requestedSeason ?? seasonForDate(now);
-			parsed.request.query.filters.season = season;
-		}
+		if (season === 'current') season = seasonForDate(now);
+		if (season === seasonForDate(now)) parsed.request.query.filters.season = null;
+		if (!season) season = context.requestedSeason ?? seasonForDate(now);
 	} else if ('endpointId' in parsed.request) {
 		const endpointId = parsed.request.endpointId;
 		const endpoint = listEndpointCatalog().find((entry) => entry.endpointId === endpointId);
@@ -2738,7 +2749,11 @@ async function findCustomShotVideoClips(
 		return { ok: false, error: joined.error };
 	}
 
-	return { ok: true, data: joined.data };
+	const data = videoResult.stale || videoResult.sourceStatus !== 'ok'
+		? { ...joined.data, videoSourceStatus: videoResult.sourceStatus, videoAvailability: 'source_unavailable' as const }
+		: joined.data;
+	if (data.missingVideoCount > 0) context.failedEndpointCalls += 1;
+	return { ok: true, data };
 }
 
 function buildVideoClipEndpointParams(request: FindVideoClipsRequest): Record<string, string> {
@@ -3475,6 +3490,57 @@ function recoverVerifiedClipAnswer(question: string, results: QueryAnswerAgentTo
 	};
 }
 
+function buildVerifiedPlayerLookupAnswer(results: QueryAnswerAgentToolResult[]): string | null {
+	const lookups = results.filter((result) => result.toolName === 'execute_semantic_query' && result.response.ok &&
+		isStatsQueryResponseWithResult(result.response.data) && result.response.data.provenance.resolvedQuery?.operation === 'lookup' &&
+		result.response.data.provenance.resolvedQuery.entity === 'player');
+	if (lookups.length !== 1) return null;
+	const response = lookups[0]!.response.data as StatsQueryResponse & { result: NonNullable<StatsQueryResponse['result']> };
+	const query = response.provenance.resolvedQuery;
+	const row = response.result.rows.length === 1 ? response.result.rows[0] : null;
+	if (!query || !row) return null;
+	const playerId = query.subject.ids?.length === 1 ? query.subject.ids[0] : null;
+	if (!playerId || row.playerId !== playerId || typeof row.playerName !== 'string' || typeof row.season !== 'string') return null;
+	const labels: Record<string, string> = { pts: 'PPG', reb: 'RPG', ast: 'APG', gp: 'GP', min: 'MPG', fg_pct: 'FG%' };
+	const values: string[] = [];
+	for (const metric of query.metrics) {
+		const value = row[metric];
+		if (!labels[metric] || typeof value !== 'number' || !Number.isFinite(value)) return null;
+		if (metric === 'fg_pct') values.push(`${(value * 100).toFixed(1)}% FG`);
+		else if (metric === 'gp') values.push(`${Math.round(value)} GP`);
+		else values.push(`${value.toFixed(1)} ${labels[metric]}`);
+	}
+	if (values.length === 0) return null;
+	const seasonType = typeof row.seasonType === 'string' ? row.seasonType : 'Regular Season';
+	return `${row.playerName} — ${row.season} ${seasonType}: ${values.join(', ')}.`;
+}
+
+function reconcileCustomShotCoverageAnswer(
+	answer: string,
+	results: QueryAnswerAgentToolResult[],
+	players: ToolExecutionContext['resolvedPlayers']
+): string | null {
+	const matches = results.filter((result) => result.toolName === 'find_video_clips' && result.request.eventType === 'custom_shot' &&
+		result.response.ok && isPlainObject(result.response.data) && typeof result.response.data.missingVideoCount === 'number' && result.response.data.missingVideoCount > 0);
+	if (matches.length !== 1) return null;
+	const result = matches[0]!;
+	if (!isPlainObject(result.response.data)) return null;
+	const total = result.response.data.matchingShotEventCount;
+	const missing = result.response.data.missingVideoCount;
+	const joined = result.response.data.joinedClipCount;
+	if (![total, missing, joined].every((value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)) return null;
+	const player = players.find((entry) => entry.id === result.request.playerId)?.canonicalName ?? 'the requested player';
+	const prefix = `I found ${total} matching plays for ${player}.`;
+	const clipCount = `${joined} verified ${joined === 1 ? 'clip is' : 'clips are'} available.`;
+	switch (result.response.data.videoAvailability) {
+		case 'association_failed': return `${prefix} NBA returned video links, but I could not match them to ${missing} plays. ${clipCount}`;
+		case 'links_missing': return `${prefix} NBA returned the matching play records without verifiable video links for ${missing} plays. ${clipCount}`;
+		case 'source_unavailable': return `${prefix} I could not verify current video links for ${missing} plays. ${clipCount}`;
+		case 'response_unmatched': return `${prefix} The NBA video response could not be matched to ${missing} plays. ${clipCount}`;
+		default: return answer;
+	}
+}
+
 function parseFinalOutput(response: DynamicAgentModelResponse): DynamicAgentFinalOutput {
 	if (!response.content) {
 		throw new DynamicAgentError('invalid_model_output', 'Dynamic agent returned an empty final response.');
@@ -3752,7 +3818,7 @@ function readVideoPlaylistCoverage(data: unknown): Extract<QueryAnswerArtifact, 
 		joinedClipCount: Number(data.joinedClipCount),
 		returnedClipCount: Number(data.returnedClipCount),
 		missingVideoCount: Number(data.missingVideoCount),
-		...(data.videoAvailability === 'links_missing' || data.videoAvailability === 'source_unavailable' ? { videoAvailability: data.videoAvailability } : {}),
+		...(data.videoAvailability === 'links_missing' || data.videoAvailability === 'source_unavailable' || data.videoAvailability === 'association_failed' || data.videoAvailability === 'response_unmatched' ? { videoAvailability: data.videoAvailability } : {}),
 		...(typeof data.invalidJoinKeyCount === 'number' ? { invalidJoinKeyCount: data.invalidJoinKeyCount } : {}),
 		playlistCapped: data.playlistCapped
 	};
@@ -4239,8 +4305,12 @@ function selectPublicWarnings(
 				{
 					code: 'video_coverage_partial',
 					message: customShotCoverage.videoAvailability === 'source_unavailable'
-						? 'We could not retrieve video links from NBA. The matching shot data is still shown; try again later for clips.'
-						: `NBA did not return video links for ${customShotCoverage.missingVideoCount} of ${customShotCoverage.matchingShotEventCount} matching plays; ${joinedLabel} available.`
+						? 'We could not verify current video links from NBA. The matching shot data is still shown; try again later for clips.'
+						: customShotCoverage.videoAvailability === 'association_failed'
+							? `NBA returned video links, but we could not match them to ${customShotCoverage.missingVideoCount} of ${customShotCoverage.matchingShotEventCount} matching plays; ${joinedLabel} available.`
+							: customShotCoverage.videoAvailability === 'response_unmatched'
+								? `The NBA video response could not be matched to ${customShotCoverage.missingVideoCount} of ${customShotCoverage.matchingShotEventCount} matching plays; ${joinedLabel} available.`
+								: `NBA did not return video links for ${customShotCoverage.missingVideoCount} of ${customShotCoverage.matchingShotEventCount} matching plays; ${joinedLabel} available.`
 				}
 			];
 		}

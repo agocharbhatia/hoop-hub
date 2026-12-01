@@ -246,7 +246,10 @@ export function joinCustomShotEventsToVideos(
 			missingVideoCount: filtered.matchingShotEventCount - joinedClips.length,
 			invalidJoinKeyCount: filtered.invalidJoinKeyCount,
 			playlistCapped: joinedClips.length > clips.length,
-			...(parsedVideos.data.videoLinksMissing ? { videoAvailability: 'links_missing' as const } : {}),
+			...(filtered.matchingShotEventCount > joinedClips.length ? {
+				videoAvailability: parsedVideos.data.hasVideoLinks ? 'association_failed' as const
+					: parsedVideos.data.videoLinksMissing ? 'links_missing' as const : 'response_unmatched' as const
+			} : {}),
 			joinedEventIds: clips.map((clip) => ({ gameId: clip.gameId!, eventId: clip.eventId! })),
 			appliedFilters: filtered.appliedFilters,
 			...(filtered.researchRows ? { researchRows: filtered.researchRows, shootingSummary: filtered.shootingSummary } : {})
