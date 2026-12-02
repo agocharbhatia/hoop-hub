@@ -9,7 +9,11 @@ let cached: { at: number; checks: ReadinessCheck[] } | undefined;
 
 /** Readiness tests prerequisites without spending tokens or exposing configuration on the public endpoint. */
 export function readinessChecks(options: { store?: BetaStore; refresh?: boolean } = {}): ReadinessCheck[] {
-	if (!options.store && !options.refresh && cached && Date.now() - cached.at < 60_000) return cached.checks;
+	if (!options.store && !options.refresh && cached) {
+		// Failed cold probes must be retried while the deployment polling window is still open.
+		const lifetime = cached.checks.every(check => check.ok) ? 60_000 : 2_000;
+		if (Date.now() - cached.at < lifetime) return cached.checks;
+	}
 	const checks: ReadinessCheck[] = [];
 	const check = (name: string, work: () => string) => {
 		try { checks.push({ name, ok: true, detail: work() }); }
