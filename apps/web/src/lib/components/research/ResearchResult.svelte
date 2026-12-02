@@ -57,7 +57,7 @@
 	{#if !visualIdentifiesSubjects}<ResearchSubjects {result} />{/if}
 	{#if answer}<p class="max-w-4xl whitespace-pre-wrap text-sm leading-7 text-foreground/90">{answer}</p>{/if}
 	{#if pending && result.artifacts.length}<p class="text-[11px] text-muted-foreground">Available evidence · the full answer is still being prepared.</p>{/if}
-	{#if incomplete && result.artifacts.length}<p class="text-[11px] text-amber-200">Partial evidence · the request ended before a final answer was received.</p>{/if}
+	{#if incomplete && result.artifacts.length}<p class="text-[11px] text-warning">Partial evidence · the request ended before a final answer was received.</p>{/if}
 	{#if result.effectiveScope}
 		<div class="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground" aria-label="Research scope">
 			{#each result.effectiveScope.seasons as season}<span class="rounded border border-border px-2 py-1">{season}</span>{/each}
@@ -69,14 +69,14 @@
 		</div>
 	{/if}
 	{#if temporaryFailure && !pending && !incomplete}
-		<aside class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-3" aria-label="Temporary source interruption">
+		<aside class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-border bg-warning/5 px-3 py-3" aria-label="Temporary source interruption">
 			<div class="text-xs leading-6"><p class="font-medium text-foreground">Source temporarily unavailable</p><p class="text-muted-foreground">{result.artifacts.length ? 'Some evidence is available. Retry to retrieve the missing data.' : 'The data source could not respond. Retry the same question.'}</p></div>
 			{#if onretry}<button type="button" onclick={onretry} {disabled} class="rounded-md border border-foreground/20 px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline focus-visible:outline-2 disabled:opacity-40">Retry question</button>{/if}
 		</aside>
 	{/if}
 	{#if warnings.alerts.length && !(temporaryFailure && !result.artifacts.length)}
-		<aside class="rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-2" aria-label="Result limitations">
-			{#each warnings.alerts as warning}<p class="text-xs leading-6 text-amber-200">{warning}</p>{/each}
+		<aside class="rounded-lg border border-warning-border bg-warning/5 px-3 py-2" aria-label="Result limitations">
+			{#each warnings.alerts as warning}<p class="text-xs leading-6 text-warning">{warning}</p>{/each}
 		</aside>
 	{/if}
 	<div class="artifact-grid">

@@ -91,6 +91,6 @@
 		{/if}
 	</div>
 	{#if expired}<p role="status" class="mt-2 text-xs text-muted-foreground">This download expired. You can compile the saved clips again.</p>{/if}
-	{#if job?.omissions?.length}<p class="mt-2 text-xs text-amber-200">{job.omissions.length} clip{job.omissions.length === 1 ? '' : 's'} could not be included in the export.</p>{/if}
-	{#if error || job?.status === 'failed'}<p role="status" class="mt-2 text-xs text-amber-200">{error || job?.error || 'The export could not finish. Please try again.'}{#if busy && error} <button type="button" onclick={() => void poll()} class="underline underline-offset-2">Check again</button>{/if}</p>{/if}
+	{#if job?.omissions?.length}<p class="mt-2 text-xs text-warning">{job.omissions.length} clip{job.omissions.length === 1 ? '' : 's'} could not be included in the export.</p>{/if}
+	{#if error || job?.status === 'failed'}<p role="status" class="mt-2 text-xs text-warning">{error || job?.error || 'The export could not finish. Please try again.'}{#if busy && error} <button type="button" onclick={() => void poll()} class="underline underline-offset-2">Check again</button>{/if}</p>{/if}
 </div>
