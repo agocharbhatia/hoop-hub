@@ -42,6 +42,8 @@ HOOP_HUB_DB_PATH=.data/structured-demo.sqlite HOOP_HUB_ENABLE_LIVE_NBA=0 HOOP_HU
 
 The fixed date pins this example to the historical fixture surface. It does not establish current NBA results. Inspect `GET /api/stats/capabilities` for the current typed contract. Empty or uncovered materializations return typed coverage gaps.
 
+The bundled player directory supplements existing identities with historical player IDs and names from the [NBA CommonAllPlayers index for 2025-26](https://stats.nba.com/stats/commonallplayers?IsOnlyCurrentSeason=0&LeagueID=00&Season=2025-26).
+
 For real source materialization, use another database and omit `--fixture-data`:
 
 ```bash

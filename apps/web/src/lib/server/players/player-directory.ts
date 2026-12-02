@@ -1,5 +1,6 @@
 import { normalizeMetricQuery } from '$lib/server/metrics/resolve-metrics';
 import { getDataStore, type PlayerDirectoryEntryRecord, type ReplacePlayerDirectoryEntryInput } from '$lib/server/data/store';
+import historicalNbaPlayerIds from './fixtures/historical-nba-player-ids.json';
 import playerDirectorySnapshot from './fixtures/player-directory-snapshot.json';
 
 type PlayerDirectorySnapshotRow = {
@@ -26,8 +27,8 @@ type PlayerDirectoryMentionMatch = {
 	length: number;
 };
 
-const PLAYER_DIRECTORY_SNAPSHOT_VERSION = 'bttmly-nba-master-players-json+nba-api-active-2025-11';
-const PLAYER_DIRECTORY_IMPORTED_AT = '2026-07-09T00:00:00.000Z';
+const PLAYER_DIRECTORY_SNAPSHOT_VERSION = 'bttmly-nba-master-players-json+nba-api-active-2025-11+nba-all-players-2025-26';
+const PLAYER_DIRECTORY_IMPORTED_AT = '2026-12-02T00:00:00.000Z';
 let playerDirectoryRefreshLoader: (() => ReplacePlayerDirectoryEntryInput[]) | null = null;
 
 const CURATED_PLAYER_ALIASES: CuratedPlayerAliasDefinition[] = [
@@ -45,7 +46,7 @@ const CURATED_PLAYER_ALIASES: CuratedPlayerAliasDefinition[] = [
 function loadPlayerDirectorySnapshot(): ReplacePlayerDirectoryEntryInput[] {
 	const parsed = playerDirectorySnapshot as PlayerDirectorySnapshotRow[];
 
-	return parsed.flatMap((entry) => {
+	const existingEntries = parsed.flatMap((entry) => {
 		const playerId = typeof entry.playerId === 'number' ? String(entry.playerId) : '';
 		const firstName = typeof entry.firstName === 'string' ? entry.firstName.trim() : '';
 		const lastName = typeof entry.lastName === 'string' ? entry.lastName.trim() : '';
@@ -64,6 +65,17 @@ function loadPlayerDirectorySnapshot(): ReplacePlayerDirectoryEntryInput[] {
 			}
 		];
 	});
+
+	const existingIds = new Set(existingEntries.map((entry) => entry.playerId));
+	const historicalEntries = (historicalNbaPlayerIds as Array<[number, string]>)
+		.filter(([id]) => !existingIds.has(String(id)))
+		.map(([id, canonicalName]) => ({
+			playerId: String(id),
+			canonicalName,
+			normalizedName: normalizeMetricQuery(canonicalName),
+			teamId: null
+		}));
+	return [...existingEntries, ...historicalEntries];
 }
 
 const PLAYER_DIRECTORY_SNAPSHOT = loadPlayerDirectorySnapshot();

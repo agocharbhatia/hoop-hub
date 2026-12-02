@@ -361,6 +361,38 @@ describe('POST /api/stats/query', () => {
 		assert.equal(sourceUrl.searchParams.get('PlayerID'), '201939');
 	});
 
+	test('resolves a retired player by name and fetches his official archived season', async () => {
+		resetDataStoreForTests();
+		process.env.HOOP_HUB_ENABLE_LIVE_NBA = '1';
+		_setLiveStatsTransportForTests(async (url) => {
+			assert.equal(url.pathname, '/stats/playercareerstats');
+			assert.equal(url.searchParams.get('PlayerID'), '977');
+			return {
+				statusCode: 200,
+				rawText: JSON.stringify({
+					resultSets: [{
+						name: 'SeasonTotalsRegularSeason',
+						headers: ['SEASON_ID', 'PLAYER_ID', 'TEAM_ABBREVIATION', 'PTS'],
+						rowSet: [['2005-06', '977', 'LAL', 35.4]]
+					}]
+				})
+			};
+		});
+		const response = await POST(createPostEvent(JSON.stringify({
+			query: {
+				operation: 'lookup', entity: 'player', subject: { names: ['Kobe Bryant'] },
+				metrics: ['pts'], filters: { season: '2005-06' }
+			}
+		})));
+
+		assert.equal(response.status, 200);
+		const payload = await response.json();
+		assert.equal(payload.status, 'ok');
+		assert.deepEqual(payload.result.rows[0], {
+			playerId: '977', playerName: 'Kobe Bryant', season: '2005-06', seasonType: 'Regular Season', pts: 35.4
+		});
+	});
+
 	test('ranks historical scoring by the NBA qualified leaderboard', async () => {
 		process.env.HOOP_HUB_ENABLE_LIVE_NBA = '1';
 		const sourceRequests: string[] = [];
