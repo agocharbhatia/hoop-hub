@@ -1,6 +1,7 @@
 export {
 	createStatsEndpointFetcher,
 	fetchStatsEndpointWithCache,
+	isLiveNbaStatsEnabled,
 	normalizeEndpointParams,
 	type EndpointFetchRequest,
 	type EndpointFetchResult,

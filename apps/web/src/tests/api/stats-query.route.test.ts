@@ -361,6 +361,42 @@ describe('POST /api/stats/query', () => {
 		assert.equal(sourceUrl.searchParams.get('PlayerID'), '201939');
 	});
 
+	test('ranks historical scoring by the NBA qualified leaderboard', async () => {
+		process.env.HOOP_HUB_ENABLE_LIVE_NBA = '1';
+		const sourceRequests: string[] = [];
+		_setLiveStatsTransportForTests(async (url) => {
+			sourceRequests.push(url.toString());
+			return {
+				statusCode: 200,
+				rawText: JSON.stringify({
+					resultSet: {
+						name: 'LeagueLeaders',
+						headers: ['RANK', 'PLAYER', 'PTS'],
+						rowSet: [[1, 'Luka Dončić', 33.9], [2, 'Giannis Antetokounmpo', 30.4]]
+					}
+				})
+			};
+		});
+		const response = await POST(createPostEvent(JSON.stringify({
+			query: {
+				operation: 'rank',
+				entity: 'player',
+				subject: {},
+				metrics: ['pts'],
+				filters: { season: '2023-24' },
+				limit: 1
+			}
+		})));
+		assert.equal(response.status, 200);
+		const payload = await response.json();
+		assert.equal(payload.status, 'ok');
+		assert.deepEqual(payload.result.rows, [{ rank: 1, subject: 'Luka Dončić', metric: 'pts', value: 33.9 }]);
+		assert.equal(sourceRequests.length, 1);
+		const sourceUrl = new URL(sourceRequests[0]!);
+		assert.equal(sourceUrl.pathname, '/stats/leagueleaders');
+		assert.equal(sourceUrl.searchParams.get('StatCategory'), 'PTS');
+	});
+
 	test('returns 400 for structured player lookup requests with unsupported seasons', async () => {
 		const response = await POST(
 			createPostEvent(

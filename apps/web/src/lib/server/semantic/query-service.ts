@@ -14,7 +14,7 @@ import type {
 	StatsQueryStatus,
 	StatsQueryWarning
 } from '$lib/contracts/semantic-query';
-import { fetchStatsEndpointWithCache, type EndpointFetchRequest, type EndpointFetchResult, type StatsEndpointFetcher } from '$lib/server/data/adapters';
+import { fetchStatsEndpointWithCache, isLiveNbaStatsEnabled, type EndpointFetchRequest, type EndpointFetchResult, type StatsEndpointFetcher } from '$lib/server/data/adapters';
 import { getEndpointCatalogEntry } from '$lib/server/data';
 import { normalizeMetricQuery, resolveMetrics, validateMetricsForIntent } from '$lib/server/metrics/resolve-metrics';
 import { resolveLatestStartedNbaSeason } from '$lib/server/season-intent';
@@ -40,6 +40,7 @@ import {
 	extractPlayerLookupRow,
 	extractPlayerComparisonRows,
 	extractPlayerRankingRows,
+	extractQualifiedPlayerRankingRows,
 	extractPlayerSplitRows,
 	extractPlayerTrendRows,
 	extractTeamLookupRow,
@@ -1071,6 +1072,22 @@ function determineSupportedPlan(
 	};
 }
 
+/** NBA's season leaders feed applies eligibility rules that the general player table omits. */
+function buildQualifiedPlayerRankingRequests(plan: RankingPlan): EndpointFetchRequest[] {
+	return plan.query.metrics.map((metric) => ({
+		endpointId: 'leagueleaders',
+		params: {
+			LeagueID: '00',
+			PerMode: 'PerGame',
+			Scope: 'S',
+			Season: plan.season,
+			SeasonType: plan.query.filters.seasonType ?? 'Regular Season',
+			StatCategory: metric.toUpperCase(),
+			ActiveFlag: ''
+		}
+	}));
+}
+
 function buildPlayerRankingRequest(plan: RankingPlan): EndpointFetchRequest {
 	return buildLeagueWidePlayerRankingRequest(plan.season, plan.query.filters.seasonType ?? 'Regular Season');
 }
@@ -1479,6 +1496,14 @@ function parseExecutionResult(plan: ExecutionPlan, retrieval: RetrievalOutcome):
 	}
 
 	if (plan.type === 'player_ranking') {
+		if (retrieval.responses[0]?.request.endpointId === 'leagueleaders') {
+			return extractQualifiedPlayerRankingRows(
+				retrieval.responses.map(({ result }) => result.payload),
+				plan.query.metrics,
+				plan.limit,
+				plan.season
+			);
+		}
 		const payload = retrieval.responses[0]?.result.payload;
 		return extractPlayerRankingRows(payload, plan.query.metrics, plan.limit, plan.query.orderBy ?? null, plan.season);
 	}
@@ -1877,7 +1902,9 @@ export async function executeSemanticQuery(
 	const careerLookup = seasonFetcher && analysis.type === 'player_lookup'
 		? [buildPlayerCareerStatsRequest(analysis.subject.id)] : undefined;
 	// Historical league-wide rows can disagree with the player's official season line.
-	const requests = careerLookup && archiveFetcher ? careerLookup : buildEndpointRequests(analysis);
+	const qualifiedRanking = archiveFetcher && analysis.type === 'player_ranking' && isLiveNbaStatsEnabled()
+		? buildQualifiedPlayerRankingRequests(analysis) : undefined;
+	const requests = qualifiedRanking ?? (careerLookup && archiveFetcher ? careerLookup : buildEndpointRequests(analysis));
 	let retrieval = await executeEndpointRequests(requests, now, archiveFetcher && (async (endpointRequest) => {
 		const stored = await fetchStoredEndpoint(endpointRequest);
 		return stored.payload === null ? archiveFetcher(endpointRequest) : stored;

@@ -27,7 +27,7 @@ const NBA_HEADERS = {
 	'Sec-Fetch-Dest': 'empty'
 } as const;
 
-function isLiveFetchEnabled(): boolean {
+export function isLiveNbaStatsEnabled(): boolean {
 	const configured = process.env.HOOP_HUB_ENABLE_LIVE_NBA?.trim().toLowerCase();
 	if (!configured) {
 		return true;
@@ -440,7 +440,7 @@ export function createStatsEndpointFetcher(options?: { liveTransport?: LiveStats
 			}
 		}
 
-		const liveEnabled = request.allowLiveFetch ?? isLiveFetchEnabled();
+		const liveEnabled = request.allowLiveFetch ?? isLiveNbaStatsEnabled();
 		if (!liveEnabled) {
 			if (cached) {
 				const payload = parseCachedPayload(cached.payloadJson);

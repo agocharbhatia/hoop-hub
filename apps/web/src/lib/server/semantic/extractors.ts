@@ -242,6 +242,38 @@ export function extractPlayerRankingRows(
 	};
 }
 
+/** Keeps NBA's official ranking and eligibility for each archived stat category. */
+export function extractQualifiedPlayerRankingRows(
+	payloads: unknown[],
+	metrics: string[],
+	limit: number,
+	season: string
+): StatsQueryResult {
+	const rows: StatsQueryRow[] = metrics.flatMap((metric, index) => {
+		const resultSet = extractResultSet(payloads[index], ['LeagueLeaders'], true);
+		const rankIndex = getColumnIndex(resultSet.headers, 'RANK');
+		const playerNameIndex = getColumnIndex(resultSet.headers, 'PLAYER');
+		const valueIndex = getColumnIndex(resultSet.headers, PLAYER_METRIC_COLUMNS[metric]);
+		if (resultSet.rowSet.length === 0) {
+			throw new SemanticExtractionError(`No qualified NBA leaderboard rows were available for ${metric} in ${season}.`);
+		}
+		return resultSet.rowSet.slice(0, limit).map((row) => ({
+			rank: normalizeNumber(row[rankIndex]),
+			subject: String(row[playerNameIndex] ?? 'Unknown Player'),
+			metric,
+			value: normalizeNumber(row[valueIndex])
+		}));
+	});
+
+	const firstLeader = rows[0];
+	return {
+		shape: 'ranking',
+		columns: ['rank', 'subject', 'metric', 'value'],
+		rows,
+		summary: `${firstLeader.subject} leads qualified NBA ${formatMetricLabel(String(firstLeader.metric))} rankings for ${season} at ${firstLeader.value}.`
+	};
+}
+
 export function extractPlayerLookupRow(
 	payload: unknown,
 	subject: { playerId: string; playerName: string },
