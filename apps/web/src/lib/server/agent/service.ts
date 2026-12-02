@@ -1513,7 +1513,7 @@ function buildModelToolResponse(toolName: QueryAnswerAgentToolName, response: { 
 		} };
 	}
 	if (toolName !== 'find_video_clips' || !response.ok || !isPlainObject(response.data)) return response;
-	const data = Object.fromEntries(Object.entries(response.data).filter(([key]) => !['clips', 'researchRows', 'joinedEventIds'].includes(key)));
+	const data = Object.fromEntries(Object.entries(response.data).filter(([key]) => !['clips', 'researchRows', 'joinedEventIds', 'highlightGames'].includes(key)));
 	return { ...response, data: { ...data, artifactsProvidedByServer: ['video_playlist', ...(Array.isArray(response.data.researchRows) ? ['shot_chart'] : [])] } };
 }
 
@@ -3832,7 +3832,14 @@ function readVideoPlaylistCoverage(data: unknown): Extract<QueryAnswerArtifact, 
 	if (!isPlainObject(data)) return undefined;
 	const keys = ['matchingShotEventCount', 'joinedClipCount', 'returnedClipCount', 'missingVideoCount'] as const;
 	if (!keys.every((key) => typeof data[key] === 'number' && Number.isSafeInteger(data[key]) && data[key] >= 0) || typeof data.playlistCapped !== 'boolean') return undefined;
+	const highlightGames = Array.isArray(data.highlightGames)
+		? data.highlightGames.flatMap((game: unknown) =>
+			isPlainObject(game) && typeof game.gameId === 'string' && /^\d{10}$/.test(game.gameId)
+				? [{ gameId: game.gameId, gameDate: typeof game.gameDate === 'string' ? game.gameDate : null }]
+				: [])
+		: [];
 	return {
+		...(highlightGames.length > 0 ? { highlightGames } : {}),
 		matchingShotEventCount: Number(data.matchingShotEventCount),
 		joinedClipCount: Number(data.joinedClipCount),
 		returnedClipCount: Number(data.returnedClipCount),

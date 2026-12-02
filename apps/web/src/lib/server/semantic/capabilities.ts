@@ -51,6 +51,7 @@ export type PublicSemanticCapabilities = {
 	seasons: {
 		supported: string[];
 		default: string;
+		playerHistory: { format: 'YYYY-YY'; operations: Array<'lookup' | 'compare'> };
 	};
 	seasonTypes: {
 		supported: string[];
@@ -479,7 +480,8 @@ export function getPublicSemanticCapabilities(): PublicSemanticCapabilities {
 		outputModes,
 		seasons: {
 			supported: [...SUPPORTED_SEASONS],
-			default: 'current'
+			default: 'current',
+			playerHistory: { format: 'YYYY-YY', operations: ['lookup', 'compare'] }
 		},
 		seasonTypes: {
 			supported: [...SUPPORTED_SEASON_TYPES],
@@ -585,20 +587,19 @@ export function validateSemanticCapabilityQueryShape(
 		};
 	}
 
+	const season = query.filters.season;
 	const canReadPlayerSeason = options.allowPlayerSeasonHistory && query.entity === 'player' &&
 		(query.operation === 'lookup' || query.operation === 'compare');
-	if (
-		query.filters.season !== undefined &&
-		query.filters.season !== null &&
-		!(canReadPlayerSeason && /^(?:19|20)\d{2}-\d{2}$/.test(query.filters.season)) &&
-		!SUPPORTED_SEASONS.includes(query.filters.season as (typeof SUPPORTED_SEASONS)[number])
-	) {
-		return {
-			ok: false,
-			error: `query.filters.season must be omitted for current season or one of ${SUPPORTED_SEASONS.filter((season) => season !== 'current')
-				.map((season) => `'${season}'`)
-				.join(', ')}.`
-		};
+	if (season != null && !SUPPORTED_SEASONS.includes(season as (typeof SUPPORTED_SEASONS)[number])) {
+		const validPlayerSeason = canReadPlayerSeason && /^(?:19|20)\d{2}-\d{2}$/.test(season) &&
+			(Number(season.slice(0, 4)) + 1) % 100 === Number(season.slice(5));
+		if (!validPlayerSeason) {
+			const acceptedSeasons = SUPPORTED_SEASONS.filter((value) => value !== 'current').map((value) => `'${value}'`).join(', ');
+			return {
+				ok: false,
+				error: `query.filters.season must be omitted for current season or one of ${acceptedSeasons}${canReadPlayerSeason ? ', or a valid NBA season in YYYY-YY format' : ''}.`
+			};
+		}
 	}
 
 	if (

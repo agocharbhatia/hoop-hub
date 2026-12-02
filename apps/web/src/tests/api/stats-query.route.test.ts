@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
+import { _setLiveStatsTransportForTests } from '$lib/server/data/adapters/stats-endpoint-client';
 import { getEndpointCatalogEntry } from '$lib/server/data/catalog';
 import { buildRawEndpointCacheKey, getDataStore, resetDataStoreForTests, stableStringify } from '$lib/server/data/store';
 import { createNightlyBootstrapFixtureFetcher } from '$lib/server/nightly/bootstrap-fixtures';
@@ -101,6 +102,7 @@ describe('POST /api/stats/query', () => {
 	});
 
 	afterEach(() => {
+		_setLiveStatsTransportForTests(null);
 		_setStatsQueryNowForTests(null);
 		resetDataStoreForTests();
 	});
@@ -317,6 +319,48 @@ describe('POST /api/stats/query', () => {
 		assert.deepEqual(payload.warnings, []);
 	});
 
+	test('retrieves and caches the exact archived season when the nightly snapshot is absent', async () => {
+		resetDataStoreForTests();
+		process.env.HOOP_HUB_ENABLE_LIVE_NBA = '1';
+		const sourceRequests: string[] = [];
+		_setLiveStatsTransportForTests(async (url) => {
+			sourceRequests.push(url.toString());
+			return {
+				statusCode: 200,
+				rawText: JSON.stringify({
+					resultSets: [{
+						name: 'SeasonTotalsRegularSeason',
+						headers: ['SEASON_ID', 'PLAYER_ID', 'TEAM_ABBREVIATION', 'PTS'],
+						rowSet: [['2022-23', '201939', 'GSW', 29.4], ['2023-24', '201939', 'GSW', 26.4]]
+					}]
+				})
+			};
+		});
+		const body = JSON.stringify({
+			query: {
+				operation: 'lookup',
+				entity: 'player',
+				subject: { ids: ['201939'] },
+				metrics: ['pts'],
+				filters: { season: '2022-23' }
+			}
+		});
+
+		for (const cacheStatus of ['miss', 'hit']) {
+			const response = await POST(createPostEvent(body));
+			assert.equal(response.status, 200);
+			const payload = await response.json();
+			assert.equal(payload.status, 'ok');
+			assert.equal(payload.result.rows[0].pts, 29.4);
+			assert.equal(payload.provenance.resolvedQuery.filters.season, '2022-23');
+			assert.equal(payload.provenance.sourceCalls[0].cacheStatus, cacheStatus);
+		}
+		assert.equal(sourceRequests.length, 1);
+		const sourceUrl = new URL(sourceRequests[0]!);
+		assert.equal(sourceUrl.pathname, '/stats/playercareerstats');
+		assert.equal(sourceUrl.searchParams.get('PlayerID'), '201939');
+	});
+
 	test('returns 400 for structured player lookup requests with unsupported seasons', async () => {
 		const response = await POST(
 			createPostEvent(
@@ -329,7 +373,7 @@ describe('POST /api/stats/query', () => {
 						},
 						metrics: ['pts'],
 						filters: {
-							season: '2022-23'
+							season: '2022-24'
 						},
 						outputMode: 'table'
 					}

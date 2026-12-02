@@ -155,6 +155,19 @@
 		</div>
 	{:else}
 		<div class="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{videoPlaylistEmptyMessage(artifact.coverage)}</div>
+		{#if artifact.coverage?.highlightGames?.length}
+			<details class="mt-3 rounded-md border border-border p-3 text-sm">
+				<summary class="cursor-pointer font-medium">Official NBA game highlights</summary>
+				<p class="mt-2 text-xs text-muted-foreground">Game recaps may include some of these plays.</p>
+				<ul class="mt-2 max-h-48 space-y-1.5 overflow-y-auto text-xs">
+					{#each artifact.coverage.highlightGames as game (game.gameId)}
+						<li><a href={`https://www.nba.com/game/${game.gameId}`} target="_blank" rel="noopener noreferrer" class="underline underline-offset-4">
+							{formatGameDate(game.gameDate) || 'Game'} · {game.gameId}
+						</a></li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
 	{/if}
 
 	{#if selectionUnavailable}<p class="mt-2 text-xs text-muted-foreground" role="status">The selected shot has no clip in this playlist.</p>{/if}

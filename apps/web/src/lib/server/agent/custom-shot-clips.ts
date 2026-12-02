@@ -90,6 +90,7 @@ export type CustomShotClipJoinData = {
 	invalidJoinKeyCount: number;
 	playlistCapped: boolean;
 	videoAvailability?: VideoLinkLookupIssue;
+	highlightGames?: Array<{ gameId: string; gameDate: string | null }>;
 	joinedEventIds: Array<{ gameId: string; eventId: string }>;
 	appliedFilters: CanonicalCustomShotFilters;
 	researchRows?: FilteredCustomShotEvents['researchRows'];
@@ -250,6 +251,7 @@ export function joinCustomShotEventsToVideos(
 				videoAvailability: parsedVideos.data.hasVideoLinks ? 'association_failed' as const
 					: parsedVideos.data.videoLinksMissing ? 'links_missing' as const : 'response_unmatched' as const
 			} : {}),
+			...(joinedClips.length === 0 ? { highlightGames: findHighlightGames(filtered.events) } : {}),
 			joinedEventIds: clips.map((clip) => ({ gameId: clip.gameId!, eventId: clip.eventId! })),
 			appliedFilters: filtered.appliedFilters,
 			...(filtered.researchRows ? { researchRows: filtered.researchRows, shootingSummary: filtered.shootingSummary } : {})
@@ -266,6 +268,7 @@ export function buildEmptyCustomShotJoinData(filtered: FilteredCustomShotEvents)
 		missingVideoCount: filtered.matchingShotEventCount,
 		invalidJoinKeyCount: filtered.invalidJoinKeyCount,
 		playlistCapped: false,
+		...(filtered.events.length > 0 ? { highlightGames: findHighlightGames(filtered.events) } : {}),
 		joinedEventIds: [],
 		appliedFilters: filtered.appliedFilters,
 		...(filtered.researchRows ? { researchRows: filtered.researchRows, shootingSummary: filtered.shootingSummary } : {})
@@ -273,6 +276,15 @@ export function buildEmptyCustomShotJoinData(filtered: FilteredCustomShotEvents)
 }
 
 /* Helper functions */
+
+/** Links to the original games when the event feed cannot supply a playlist. */
+function findHighlightGames(events: FilteredCustomShotEvent[]): NonNullable<CustomShotClipJoinData['highlightGames']> {
+	const gameDates = new Map<string, string | null>();
+	for (const event of events) {
+		if (!gameDates.get(event.gameId)) gameDates.set(event.gameId, event.gameDate);
+	}
+	return [...gameDates].map(([gameId, gameDate]) => ({ gameId, gameDate }));
+}
 
 function toResearchValue(value: unknown): string | number | boolean | null {
 	return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : null;

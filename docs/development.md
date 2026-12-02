@@ -33,7 +33,7 @@ PBP Stats provides the possession/lineup adapter. Internal local research and ex
 
 ## Structured queries without a model
 
-The structured runtime uses materialized data rather than falling back to live requests. Bootstrap a disposable fixture database and serve it with NBA retrieval disabled:
+The structured runtime reads stored NBA data first. Archived queries can retrieve missing results from NBA Stats when live NBA retrieval is enabled. Player lookups and comparisons accept explicit seasons in YYYY-YY format. Bootstrap a disposable fixture database and serve it with NBA retrieval disabled:
 
 ```bash
 HOOP_HUB_DB_PATH=.data/structured-demo.sqlite bun run nightly:bootstrap -- --fixture-data --slate-date 2026-04-01

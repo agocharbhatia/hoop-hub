@@ -82,6 +82,7 @@ export type QueryAnswerArtifact =
 				invalidJoinKeyCount?: number;
 				playlistCapped: boolean;
 				videoAvailability?: VideoLinkLookupIssue;
+				highlightGames?: Array<{ gameId: string; gameDate: string | null }>;
 			};
 			clips: Array<{
 				url: string;

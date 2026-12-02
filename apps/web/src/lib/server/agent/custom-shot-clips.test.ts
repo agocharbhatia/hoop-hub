@@ -177,6 +177,27 @@ describe('custom shot clip joins', () => {
 		assert.deepEqual(data.joinedEventIds, [{ gameId: '0022500001', eventId: '1' }]);
 	});
 
+	test('lists each matching game once when NBA provides play records without video links', () => {
+		const data = join(
+			[
+				{ eventId: '1' },
+				{ eventId: '2' },
+				{ gameId: '0022500002', eventId: '3', made: 0 }
+			],
+			{ result: 'made', shotValue: 3 },
+			[
+				{ gameId: '0022500001', eventId: '1', playable: false },
+				{ gameId: '0022500001', eventId: '2', playable: false },
+				{ gameId: '0022500002', eventId: '3', playable: false }
+			]
+		);
+
+		assert.equal(data.videoAvailability, 'links_missing');
+		assert.equal(data.missingVideoCount, 2);
+		assert.deepEqual(data.clips, []);
+		assert.deepEqual(data.highlightGames, [{ gameId: '0022500001', gameDate: '2025-10-22' }]);
+	});
+
 	test('applies the playlist cap after filtering and joining an uncapped video feed', () => {
 		const matchingShots = Array.from({ length: 45 }, (_, index) => ({
 			gameId: '0022500001',

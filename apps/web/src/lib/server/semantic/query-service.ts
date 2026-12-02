@@ -523,10 +523,13 @@ function buildFallbackSourceCalls(endpointIds: string[]): TraceSourceCall[] {
 	});
 }
 
+const fetchStoredEndpoint: StatsEndpointFetcher = (request) =>
+	fetchStatsEndpointWithCache({ ...request, allowLiveFetch: false });
+
 async function executeEndpointRequests(
 	requests: EndpointFetchRequest[],
 	now: Date,
-	fetchEndpoint: StatsEndpointFetcher = (request) => fetchStatsEndpointWithCache({ ...request, allowLiveFetch: false })
+	fetchEndpoint: StatsEndpointFetcher = fetchStoredEndpoint
 ): Promise<RetrievalOutcome> {
 	const sourceCalls: TraceSourceCall[] = [];
 	const citations: Citation[] = [];
@@ -1289,7 +1292,7 @@ function analyzeStructuredQuery(
 	return determineSupportedPlan(query, now);
 }
 
-function buildMissingPayloadWarning(retrieval: RetrievalOutcome): StatsQueryWarning | null {
+function buildMissingPayloadWarning(retrieval: RetrievalOutcome, triedArchiveSource: boolean): StatsQueryWarning | null {
 	const missingPayload = retrieval.responses.find((response) => response.result.payload === null);
 	if (!missingPayload) {
 		return null;
@@ -1297,7 +1300,9 @@ function buildMissingPayloadWarning(retrieval: RetrievalOutcome): StatsQueryWarn
 
 	return buildWarning(
 		'nightly_data_unavailable',
-		'No stored nightly endpoint payload was available for one or more required requests.'
+		triedArchiveSource
+			? 'One or more required historical NBA Stats responses were unavailable.'
+			: 'No stored nightly endpoint payload was available for one or more required requests.'
 	);
 }
 
@@ -1837,7 +1842,7 @@ export function validateSemanticQueryRequest(input: unknown, options: { allowPla
  * Executes supported semantic queries directly against NBA endpoint payloads and returns structured rows.
  */
 export async function executeSemanticQuery(
-	request: SemanticQueryRequest, now: Date = new Date(), playerSeasonFetcher?: StatsEndpointFetcher
+	request: SemanticQueryRequest, now: Date = new Date(), seasonFetcher?: StatsEndpointFetcher
 ): Promise<StatsQueryResponse> {
 	const normalizedQuestion = normalizeQuestion(request.question ?? buildTraceQuestion(request.query));
 	const traceId = crypto.randomUUID();
@@ -1867,17 +1872,23 @@ export async function executeSemanticQuery(
 		return makeResponse(analysis.type, null, [], analysis.resolvedQuery, 'nightly', [], [analysis.warning], traceId);
 	}
 
-	const careerLookup = playerSeasonFetcher && analysis.type === 'player_lookup' ? [buildPlayerCareerStatsRequest(analysis.subject.id)] : undefined;
+	const currentSeason = resolveCurrentSeason(now);
+	const archiveFetcher = analysis.season < currentSeason ? seasonFetcher : undefined;
+	const careerLookup = seasonFetcher && analysis.type === 'player_lookup'
+		? [buildPlayerCareerStatsRequest(analysis.subject.id)] : undefined;
 	// Historical league-wide rows can disagree with the player's official season line.
-	const requests = careerLookup && analysis.season !== resolveCurrentSeason(now) ? careerLookup : buildEndpointRequests(analysis);
-	let retrieval = await executeEndpointRequests(requests, now);
-	// The chat runtime can fill a gap in the nightly store using the same verified player and season.
-	if (playerSeasonFetcher && (analysis.type === 'player_lookup' || analysis.type === 'player_comparison') &&
+	const requests = careerLookup && archiveFetcher ? careerLookup : buildEndpointRequests(analysis);
+	let retrieval = await executeEndpointRequests(requests, now, archiveFetcher && (async (endpointRequest) => {
+		const stored = await fetchStoredEndpoint(endpointRequest);
+		return stored.payload === null ? archiveFetcher(endpointRequest) : stored;
+	}));
+	if (seasonFetcher && analysis.season === currentSeason &&
+		(analysis.type === 'player_lookup' || analysis.type === 'player_comparison') &&
 		retrieval.responses.some(({ result }) => result.payload === null)) {
-		retrieval = await executeEndpointRequests(careerLookup ?? requests, now, playerSeasonFetcher);
+		retrieval = await executeEndpointRequests(careerLookup ?? requests, now, seasonFetcher);
 	}
 	const computeStartedAt = performance.now();
-	const missingPayloadWarning = buildMissingPayloadWarning(retrieval);
+	const missingPayloadWarning = buildMissingPayloadWarning(retrieval, archiveFetcher !== undefined);
 	const missingLookupRowWarning = buildMissingLookupRowWarning(analysis, retrieval);
 	const teamGamePartialResult =
 		analysis.type === 'team_game' && missingPayloadWarning

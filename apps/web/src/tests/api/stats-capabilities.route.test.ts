@@ -40,7 +40,8 @@ describe('GET /api/stats/capabilities', () => {
 		assert.deepEqual(payload.outputModes, ['table', 'timeseries', 'comparison']);
 		assert.deepEqual(payload.seasons, {
 			supported: ['current', '2023-24'],
-			default: 'current'
+			default: 'current',
+			playerHistory: { format: 'YYYY-YY', operations: ['lookup', 'compare'] }
 		});
 		assert.deepEqual(payload.seasonTypes, {
 			supported: ['Regular Season'],

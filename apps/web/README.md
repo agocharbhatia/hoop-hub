@@ -69,7 +69,7 @@ Invite mode authenticates every research, trace and export route. Credential end
 ## Runtime map
 
 - `src/lib/server/agent/` owns the dynamic tool loop, tracking-derived player matchups and defender leaderboards, exact custom-shot joins, endpoint aggregation, time-series analysis, and video retrieval.
-- `src/lib/server/semantic/` owns the structured stored-data runtime and capabilities, including player win/loss and home/away splits.
+- `src/lib/server/semantic/` owns the structured stats runtime and capabilities, including historical player season lookup and player win/loss and home/away splits.
 - `src/lib/server/data/` owns cataloged NBA retrieval, caching, storage, and source-call metadata.
 - `src/lib/server/beta/` owns identity, admission, persistent quotas, feedback, readiness and database snapshots.
 - `src/lib/server/nightly/` owns resumable bootstrap/materialization.

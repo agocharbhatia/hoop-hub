@@ -61,6 +61,7 @@ test('video source failure preserves research and visibly unavailable playlist c
 	if (playlist?.type !== 'video_playlist') assert.fail('Missing coverage artifact');
 	assert.equal(playlist.clips.length, 0);
 	assert.equal(playlist.coverage?.missingVideoCount, 1);
+	assert.deepEqual(playlist.coverage?.highlightGames, [{ gameId: '0022400001', gameDate: '2024-12-31' }]);
 	assert.ok(response.warnings.some((warning) => warning.code === 'video_coverage_partial'));
 });
 
