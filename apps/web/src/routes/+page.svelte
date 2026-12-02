@@ -59,9 +59,9 @@
 	const elapsedMs = $derived(Math.max(clock - startedAt, progress.elapsedMs + clock - lastUpdateAt));
 	const selectedTitle = $derived(savedSessions.find((session) => session.sessionId === sessionId)?.title ?? openedTitle);
 	const suggestions = $derived([
-		{ label: 'Volume & efficiency', text: 'Compare three-point volume and efficiency across NBA players in 2025-26, with at least 200 attempts. Show the scatterplot and qualified ranking.' },
-		{ label: 'Film + shot chart', text: 'Show all Kawhi Leonard pull-up three-point makes in 2025-26, with clips and a shot chart.' },
-		{ label: 'Shooting profile', text: 'Map Stephen Curry’s 2025-26 shots by zone. Show volume and field-goal percentage.' },
+		{ label: 'Compare 3-point shooters', text: 'Compare three-point volume and efficiency across NBA players in 2025-26, with at least 200 attempts. Show the scatterplot and qualified ranking.' },
+		{ label: 'Kawhi’s pull-up threes', text: 'Show all Kawhi Leonard pull-up three-point makes in 2025-26, with clips and a shot chart.' },
+		{ label: 'Curry’s shot map', text: 'Map Stephen Curry’s 2025-26 shots by zone. Show volume and field-goal percentage.' },
 		{ label: 'Recent form', text: 'Chart Nikola Jokić’s rebounds over his final ten games of 2025-26. Compare the first five with the last five.' },
 		{ label: 'Player comparison', text: 'Compare Luka Dončić and Shai Gilgeous-Alexander’s scoring over their final ten games of 2025-26, with charts.' },
 		{ label: 'Defensive matchups', text: 'Who shot the lowest FG% against Scottie Barnes in 2025-26? Rank five players with at least 10 attempts and 25 partial possessions.' },
@@ -285,8 +285,8 @@
 
 {#snippet composer(home = false)}
 	<form onsubmit={submit} class:home-composer={home} class="question-composer">
-		<label for="research-question" class:sr-only={!home}>Your question</label>
-		<Textarea id="research-question" bind:ref={inputElement} bind:value={input} onkeydown={keydown} rows={home ? 4 : 1} maxlength={4000} disabled={detailLoading || historyMutating} placeholder={isLoading ? 'Prepare your next question...' : sessionId ? 'Ask a follow-up question...' : 'Compare NBA players, explore a team, or look closer at a game...'} class={home ? 'min-h-32 resize-none border-0 bg-transparent p-0 text-base! placeholder:text-foreground/65 shadow-none focus-visible:ring-0 dark:bg-transparent' : 'min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 text-sm! shadow-none focus-visible:ring-0 dark:bg-transparent'} />
+		<label for="research-question" class="sr-only">Your question</label>
+		<Textarea id="research-question" bind:ref={inputElement} bind:value={input} onkeydown={keydown} rows={home ? 3 : 1} maxlength={4000} disabled={detailLoading || historyMutating} placeholder={isLoading ? 'Prepare your next question...' : sessionId ? 'Ask a follow-up question...' : 'Ask anything about the NBA...'} class={home ? 'min-h-20 resize-none border-0 bg-transparent p-0 text-base! placeholder:text-muted-foreground shadow-none focus-visible:ring-0 dark:bg-transparent' : 'min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 text-sm! shadow-none focus-visible:ring-0 dark:bg-transparent'} />
 		<div class="composer-actions">
 			{#if home}<span class="composer-hint">Enter to ask. Shift + Enter for a new line.</span>{/if}
 			{#if isLoading}<Button type="button" variant="outline" onclick={cancelResearch} aria-label="Cancel research" class="min-h-11 min-w-11"><IconPlayerStop class="size-4" /><span class="sr-only">Cancel research</span></Button>{:else}<Button type="submit" disabled={detailLoading || historyMutating || !input.trim()} aria-label={home ? 'Ask question' : 'Send question'} class="min-h-11 gap-2 px-4">{#if home}<span>Ask question</span>{/if}<IconArrowUp class="size-4" aria-hidden="true" /></Button>{/if}
@@ -300,7 +300,7 @@
 	<details class="workspace-help"><summary>Research help</summary><div><p>Start with a player or team, a season and the statistic you need. Explore shooting, shot locations, matchup tables, game trends and available film. Use follow-up suggestions to refine a result.</p><p>{data.possessionAnalytics ? 'Possession analytics includes on/off, lineups and four factors.' : 'Possession analytics is not enabled in this demo.'} Tactical video tagging and reliable event-level attribution to a named defender are still limited.</p><p>Check the source and sample size on each answer. Report an issue below an answer when something looks wrong. Saved research is kept for up to 90 days, within account storage limits; video exports last 24 hours.</p></div></details>
 {/snippet}
 
-<div class="workspace-shell mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 sm:px-10">
+<div class="workspace-shell mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 sm:px-10" class:conversation-home={!messages.length}>
 	<a class="skip-link" href="#research-main">Skip to research</a>
 	<header class="workspace-header">
 		<a href="/" class="brand-link"><IconBallBasketball class="size-6 text-primary" aria-hidden="true" /><span>Hoop Hub</span></a>
@@ -356,9 +356,20 @@
 	.question-composer:focus-within { border-color: var(--color-focus); outline: 1px solid var(--color-focus); }
 	.question-composer > :global(textarea) { flex: 1; min-width: 0; max-height: 192px; }
 	.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-	.home-composer { display: flex; flex-direction: column; align-items: stretch; padding: 22px; gap: 18px; background: var(--color-muted); }
-	.home-composer > label { font-size: 12px; font-weight: 600; }
-	.home-composer > :global(textarea) { min-height: 128px; max-height: 192px; line-height: 1.8; }
+	.home-composer { display: flex; flex-direction: column; align-items: stretch; padding: 20px 20px 14px; gap: 12px; border-radius: 24px; background: color-mix(in srgb, var(--color-card) 94%, var(--color-muted)); border-color: color-mix(in srgb, var(--color-border) 85%, var(--color-foreground)); box-shadow: 0 4px 24px color-mix(in srgb, var(--color-foreground) 4%, transparent); transition: border-color 140ms ease, box-shadow 140ms ease; }
+	.home-composer > :global(textarea) { min-height: 72px; max-height: 168px; line-height: 1.6; }
+	.home-composer .composer-hint { color: var(--color-muted-foreground); font-size: 12px; }
+	.home-composer .composer-actions > :global(button) { border-radius: 999px; font-size: 13px; padding-inline: 16px; }
+	.conversation-home { max-width: none; font-family: 'Geist Variable', sans-serif; }
+	.conversation-home .workspace-header { min-height: 76px; border-bottom: none; }
+	.conversation-home .brand-link { font-size: 19px; letter-spacing: -.04em; }
+	.conversation-home .workspace-nav :global(button), .conversation-home .workspace-nav :global(a) { border-radius: 10px; font-size: 13px; }
+	.conversation-home .workspace-nav { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+	.conversation-home .workspace-header { padding-block: 8px; }
+	.conversation-home .workspace-help { width: min(100%, 720px); align-self: center; margin: 0 0 20px; }
+	.conversation-home .workspace-help > summary { width: fit-content; margin-inline: auto; color: var(--color-muted-foreground); }
+	.conversation-home .workspace-help[open] { padding: 16px 20px; margin-bottom: 24px; border: 1px solid var(--color-border); border-radius: 16px; }
+	.conversation-home .workspace-help[open] > summary { margin-inline: 0; }
 	.composer-hint { color: color-mix(in srgb, var(--color-foreground) 70%, var(--color-background)); font-size: 11px; line-height: 1.7; }
 	.composer-actions > :global(button) { margin-left: auto; }
 	.workspace-help { font-size: 12px; color: var(--color-muted-foreground); margin: 20px 0 36px; max-width: 70ch; }
@@ -373,5 +384,5 @@
 	.result-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--color-muted-foreground); font-size: 12px; }
 	.result-meta > :global(div) { min-width: 0; max-width: 100%; }
 	:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
-	@media (max-width: 640px) { .workspace-header { min-height: 68px; gap: 6px; } .brand-link { font-size: 14px; gap: 7px; } .workspace-nav { gap: 0; } .home-composer { padding: 18px; } .composer-hint { display: none; } .question-context summary { min-height: 44px; } }
+	@media (max-width: 640px) { .workspace-header, .conversation-home .workspace-header { min-height: 68px; gap: 6px; } .brand-link { font-size: 14px; gap: 7px; } .conversation-home .brand-link { font-size: 17px; } .workspace-nav { gap: 0; } .home-composer { padding: 18px 16px 12px; border-radius: 20px; } .composer-hint { display: none; } .question-context summary { min-height: 44px; } }
 </style>
