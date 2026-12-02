@@ -1,0 +1,21 @@
+{
+  "name": "ui-improvement-loop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Screenshot-based workflow evaluation with independently verified Hoop Hub outcomes.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test test/browser.integration.mjs",
+    "inspect": "node bin/ui-loop.mjs inspect",
+    "run": "node bin/ui-loop.mjs run",
+    "eval:hoop-hub": "node scripts/hoop-hub-workflows.mjs",
+    "summarize:hoop-hub": "node bin/hoop-hub-summarize.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.62.0"
+  }
+}

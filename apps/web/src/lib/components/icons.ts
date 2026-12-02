@@ -1,0 +1,23 @@
+/** Keep one icon family while preserving readable names in the existing work surfaces. */
+export { default as IconArrowDown } from 'remixicon-svelte/icons/arrow-down-line';
+export { default as IconArrowLeft } from 'remixicon-svelte/icons/arrow-left-line';
+export { default as IconArrowRight } from 'remixicon-svelte/icons/arrow-right-line';
+export { default as IconArrowUp } from 'remixicon-svelte/icons/arrow-up-line';
+export { default as IconArrowUpRight } from 'remixicon-svelte/icons/arrow-right-up-line';
+export { default as IconBallBasketball } from 'remixicon-svelte/icons/basketball-line';
+export { default as IconCheck } from 'remixicon-svelte/icons/check-line';
+export { default as IconChevronDown } from 'remixicon-svelte/icons/arrow-down-s-line';
+export { default as IconDots } from 'remixicon-svelte/icons/more-line';
+export { default as IconDownload } from 'remixicon-svelte/icons/download-line';
+export { default as IconFileText } from 'remixicon-svelte/icons/file-text-line';
+export { default as IconHistory } from 'remixicon-svelte/icons/history-line';
+export { default as IconMinus } from 'remixicon-svelte/icons/subtract-line';
+export { default as IconMovie } from 'remixicon-svelte/icons/movie-line';
+export { default as IconPencil } from 'remixicon-svelte/icons/pencil-line';
+export { default as IconPhoto } from 'remixicon-svelte/icons/image-line';
+export { default as IconPin } from 'remixicon-svelte/icons/pushpin-line';
+export { default as IconPlayerStop } from 'remixicon-svelte/icons/stop-fill';
+export { default as IconPlus } from 'remixicon-svelte/icons/add-line';
+export { default as IconSearch } from 'remixicon-svelte/icons/search-line';
+export { default as IconTrash } from 'remixicon-svelte/icons/delete-bin-line';
+export { default as IconX } from 'remixicon-svelte/icons/close-line';

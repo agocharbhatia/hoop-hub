@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { IconArrowLeft, IconArrowRight, IconMinus, IconChevronDown } from '@tabler/icons-svelte';
+	import { IconArrowLeft, IconArrowRight, IconMinus, IconChevronDown } from '$lib/components/icons';
 	import EntityAvatar from '$lib/components/entities/EntityAvatar.svelte';
 	import { comparisonRowNotes } from './comparison-presentation';
 	import { formatTableCell } from './table-utils';

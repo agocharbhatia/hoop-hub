@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { IconSearch, IconX } from '@tabler/icons-svelte';
+	import { IconSearch, IconX } from '$lib/components/icons';
 	import EntityAvatar from '$lib/components/entities/EntityAvatar.svelte';
 	import EntityPlotMarker from './EntityPlotMarker.svelte';
 	import { entityPlotMarkers } from '$lib/presentation/entity-markers';
@@ -90,7 +90,7 @@
 	<div class="analysis-controls">
 			<label>Min. 3PA <input aria-label="Minimum three-point attempts" aria-describedby={`${componentId}-minimum`} aria-invalid={Boolean(minimumError)} type="number" min={artifact.qualification.floor} max="100000" step="1" value={analysis.minimumAttempts} onchange={qualify} onblur={qualify} /></label>
 			<label class="reference-toggle" title="Dashed lines show the qualified group's shooting percentage and average volume."><input type="checkbox" checked={references} onchange={(event) => update({ showReference: event.currentTarget.checked })} />Group benchmarks</label>
-		{#if selected.length}<button type="button" class="clear" onclick={() => update({ selectedIds: [] })}><IconX size={12} />Clear {selected.length} selected</button>{/if}
+		{#if selected.length}<button type="button" class="clear" onclick={() => update({ selectedIds: [] })}><IconX width={12} height={12} />Clear {selected.length} selected</button>{/if}
 	</div>
 	<p id={`${componentId}-minimum`} class:qualification-error={Boolean(minimumError)} class:sr-only={!minimumError && artifact.qualification.floor === 0} class="qualification-hint" role={minimumError ? 'status' : undefined}>{minimumError || `Minimum supported: ${artifact.qualification.floor.toLocaleString()} attempts.`}</p>
 	<div class="explorer-grid">
@@ -116,7 +116,7 @@
 		</div>
 		<aside class="ranking" aria-label="Synchronized shooting ranking">
 				<details open={!compact}><summary class="ranking-summary">Qualified ranking · {matchingRanks.length} {search ? 'matches' : artifact.entity === 'team' ? 'teams' : 'players'}</summary>
-			<div class="ranking-controls"><label class="search"><IconSearch size={13} /><input aria-label="Find a player or team" placeholder={artifact.entity === 'team' ? 'Find a team' : 'Find a player'} bind:value={search} /></label><label class="sort"><span class="sr-only">Rank by</span><select bind:value={sort}><option value="efficiency">3P%</option><option value="volume">{analysis.volumeLabel}</option></select></label></div>
+			<div class="ranking-controls"><label class="search"><IconSearch width={13} height={13} /><input aria-label="Find a player or team" placeholder={artifact.entity === 'team' ? 'Find a team' : 'Find a player'} bind:value={search} /></label><label class="sort"><span class="sr-only">Rank by</span><select bind:value={sort}><option value="efficiency">3P%</option><option value="volume">{analysis.volumeLabel}</option></select></label></div>
 			<ol>{#each ranked as point (point.id)}{@const entity = media(point)}<li><button type="button" class:chosen={selected.includes(point.id)} aria-pressed={selected.includes(point.id)} onclick={() => toggle(point)}><span class="rank">{ranking.indexOf(point) + 1}</span>{#if entity}<EntityAvatar {entity} size={28} decorative />{/if}<span class="name">{point.name}<small>{point.volume.toFixed(1)} {analysis.volumeLabel} · {point.attempts} att.</small></span><strong>{point.percentage.toFixed(1)}%</strong></button></li>{:else}<li class="no-matches">{search ? 'No matching names.' : 'Lower the minimum to include more results.'}</li>{/each}</ol>
 				<p class="ranking-count">Showing {ranked.length} of {matchingRanks.length}{search ? ' matching results' : ' qualified results'}</p>
 				{#if ranked.length < matchingRanks.length}<button type="button" class="show-more" onclick={() => visibleRanks += 10}>Show more results</button>{/if}

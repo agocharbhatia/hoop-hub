@@ -63,7 +63,7 @@
 			{#each result.effectiveScope.seasons as season}<span class="rounded border border-border px-2 py-1">{season}</span>{/each}
 			{#each result.effectiveScope.seasonTypes ?? [] as seasonType}<span class="rounded border border-border px-2 py-1">{seasonType}</span>{/each}
 			{#each result.effectiveScope.shotFilters ?? [] as filter}<span class="rounded border border-border px-2 py-1">{filter}</span>{/each}
-			{#if result.effectiveScope.dateFrom || result.effectiveScope.dateTo}<span class="rounded border border-border px-2 py-1">{result.effectiveScope.dateFrom ?? 'Season start'} – {result.effectiveScope.dateTo ?? 'Season end'}</span>{/if}
+			{#if result.effectiveScope.dateFrom || result.effectiveScope.dateTo}<span class="rounded border border-border px-2 py-1">{result.effectiveScope.dateFrom ?? 'Season start'} - {result.effectiveScope.dateTo ?? 'Season end'}</span>{/if}
 			{#if result.effectiveScope.period}<span class="rounded border border-border px-2 py-1">Quarter {result.effectiveScope.period}</span>{/if}
 			{#if result.effectiveScope.shotResult}<span class="rounded border border-border px-2 py-1">Clips · {result.effectiveScope.shotResult === 'any' ? 'makes + misses' : result.effectiveScope.shotResult}</span>{/if}
 		</div>

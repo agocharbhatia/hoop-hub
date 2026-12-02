@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Button } from '$lib/components/ui/button';
+	import { Textarea } from '$lib/components/ui/textarea';
 	let { sessionId, turnId }: { sessionId: string; turnId: string } = $props();
 	let open = $state(false);
 	let sent = $state(false);
@@ -18,16 +20,18 @@
 	}
 </script>
 
-<div class="text-xs text-muted-foreground">
+<div class="text-sm text-muted-foreground">
 	{#if sent}<p role="status">Feedback received. The saved answer is linked to your report.</p>
-	{:else}<button type="button" onclick={() => open = !open} aria-expanded={open} class="rounded py-1 underline-offset-4 hover:text-sky-300 hover:underline">Report an issue with this answer</button>{/if}
+	{:else}<Button variant="link" class="min-h-11 px-0 text-muted-foreground" onclick={() => open = !open} aria-expanded={open}>Report an issue with this answer</Button>{/if}
 	{#if open}
-		<form onsubmit={submit} class="mt-3 max-w-lg space-y-3 rounded-xl border border-border bg-card/40 p-4">
-			<label class="block">Issue<select bind:value={kind} disabled={busy} class="mt-2 block w-full rounded-lg border border-input bg-background p-2 text-sm text-foreground"><option value="incorrect_answer">Incorrect answer</option><option value="missing_data">Missing data or coverage</option><option value="video_problem">Video or export problem</option><option value="slow_response">Slow response</option><option value="other">Something else</option></select></label>
-			<label class="block">What happened?<textarea bind:value={comment} disabled={busy} required maxlength="2000" rows="3" placeholder="Tell us what you expected or which number looks wrong…" class="mt-2 block w-full resize-y rounded-lg border border-input bg-background p-2 text-sm text-foreground outline-none focus:border-sky-400"></textarea></label>
-			<p class="text-[11px] leading-5">This report includes the question and saved answer so the beta team can investigate.</p>
-			{#if error}<p role="alert" class="text-amber-200">{error}</p>{/if}
-			<div class="flex items-center gap-3"><button type="submit" disabled={busy || !comment.trim()} class="rounded-lg bg-sky-300 px-3 py-2 font-medium text-slate-950 disabled:opacity-40">{busy ? 'Sending…' : 'Send feedback'}</button><button type="button" disabled={busy} onclick={() => open = false} class="rounded px-2 py-2 hover:text-foreground">Cancel</button></div>
+		<form onsubmit={submit} class="mt-3 max-w-lg space-y-4 border-t border-border pt-4">
+			<label class="grid gap-2">Issue
+				<select bind:value={kind} disabled={busy} class="min-h-11 w-full border border-input bg-background px-3 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 md:text-sm"><option value="incorrect_answer">Incorrect answer</option><option value="missing_data">Missing data or coverage</option><option value="video_problem">Video or export problem</option><option value="slow_response">Slow response</option><option value="other">Something else</option></select>
+			</label>
+			<label class="grid gap-2">What happened?<Textarea bind:value={comment} disabled={busy} required maxlength={2000} rows={3} placeholder="Tell us what you expected or which number looks wrong..." class="resize-y text-base md:text-sm" /></label>
+			<p class="text-xs leading-5">This report includes the question and saved answer so the beta team can investigate.</p>
+			{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+			<div class="flex flex-wrap items-center gap-2"><Button type="submit" class="min-h-11" disabled={busy || !comment.trim()}>{busy ? 'Sending...' : 'Send feedback'}</Button><Button variant="ghost" class="min-h-11" disabled={busy} onclick={() => open = false}>Cancel</Button></div>
 		</form>
 	{/if}
 </div>

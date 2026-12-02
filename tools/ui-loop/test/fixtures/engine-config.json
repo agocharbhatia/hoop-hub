@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "origin": "http://127.0.0.1:3100",
+  "brief": "CourseMate is a task-focused course operations workspace for instructors and teaching assistants. Preserve the existing restrained orange identity, familiar sans-serif type, accessible controls, capabilities, and course context. Improve discoverability and reduce redundant explanations. Marketing imagery, decorative motion and gratuitous visual novelty do not fit this product.",
+  "browserChannel": "chrome",
+  "viewport": { "width": 1280, "height": 900 },
+  "readOnly": true,
+  "ready": "main h1",
+  "settleMs": 350,
+  "auth": {
+    "url": "http://127.0.0.1:3101/api/auth/dev/login",
+    "body": { "email": "professor@utoronto.ca" }
+  },
+  "models": { "tester": "gpt-6-luna", "reviewer": "gpt-6.1-sol" },
+  "budget": { "maxCalls": 96, "maxRounds": 2, "maxSteps": 6, "screenRepeats": 2, "confirmRepeats": 2, "concurrency": 2, "timeoutMs": 120000 },
+  "gate": { "minWins": 2, "minActionReduction": 0.15 },
+  "tasks": [
+    {
+      "id": "find-time-review",
+      "goal": "You are the course instructor. Find the place where you can review teaching assistants' submitted time. Stop there without approving or changing anything.",
+      "start": "/?courseId=course_demo",
+      "assertions": [{ "kind": "url", "pattern": "^/hours(?:\\?|$)" }, { "kind": "visible", "selector": "main h1" }]
+    },
+    {
+      "id": "find-marking-work",
+      "goal": "You are the course instructor. Find the course assessments and the place where marking work is managed. Stop there without changing anything.",
+      "start": "/?courseId=course_demo",
+      "assertions": [{ "kind": "url", "pattern": "^/syllabus(?:\\?|$)" }, { "kind": "visible", "selector": "main h1" }]
+    },
+    {
+      "id": "find-team",
+      "goal": "Find the roster of teaching assistants enrolled in this course. Stop there without inviting anyone or changing anything.",
+      "start": "/?courseId=course_demo",
+      "holdout": true,
+      "assertions": [{ "kind": "url", "pattern": "^/team(?:\\?|$)" }, { "kind": "visible", "selector": "main h1" }]
+    }
+  ],
+  "regions": [
+    { "id": "course-identity", "selector": "aside button[aria-haspopup='listbox']", "purpose": "Identify and switch active course", "protected": true, "allow": [] },
+    { "id": "navigation", "selector": "aside nav", "purpose": "Reach core work areas", "protected": true, "allow": [] },
+    { "id": "hours-label", "selector": "aside nav a[href='/hours'] span.flex-1", "purpose": "Find time review", "originalText": "Hours", "allow": ["text"] },
+    { "id": "assessments-label", "selector": "aside nav a[href='/syllabus'] span.flex-1", "purpose": "Find assessments and marking", "originalText": "Syllabus & Assessments", "allow": ["text"] },
+    { "id": "page-title", "selector": "main h1", "purpose": "Orient the user to the current work area", "protected": true, "allow": [] },
+    { "id": "course-subtitle", "selector": "main h1 + p", "paths": ["/"], "purpose": "Repeat active course identity in the content area", "allow": ["hide", "style"] },
+    { "id": "attention-heading", "selector": "#attention-heading", "paths": ["/"], "purpose": "Identify work requiring action", "protected": true, "allow": [] },
+    { "id": "attention-list", "selector": "main section[aria-labelledby='attention-heading'] ul", "paths": ["/"], "purpose": "Explain and resolve pending work", "protected": true, "allow": [] },
+    { "id": "main-content", "selector": "main", "purpose": "Provide the task workspace", "protected": true, "allow": [] }
+  ]
+}

@@ -7,9 +7,14 @@
 	import { researchDisplayTitle } from '$lib/presentation/research-title';
 	import type { PageData } from './$types';
 	import AnswerFeedback from '$lib/components/research/AnswerFeedback.svelte';
+	import ResearchStart from '$lib/components/research/ResearchStart.svelte';
+	import ResearchTitle from '$lib/components/research/ResearchTitle.svelte';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { Button } from '$lib/components/ui/button';
+	import { Textarea } from '$lib/components/ui/textarea';
 	let { data }: { data: PageData } = $props();
 	let usage = $state<{ limited: boolean; research: { used: number; limit: number }; resetsAt: string }>();
-	import { IconArrowUp, IconBallBasketball, IconPlus, IconHistory, IconPlayerStop } from '@tabler/icons-svelte';
+	import { IconArrowUp, IconBallBasketball, IconPlus, IconHistory, IconPlayerStop } from '$lib/components/icons';
 	import ResearchResult from '$lib/components/research/ResearchResult.svelte';
 	import ResearchProgress from '$lib/components/research/ResearchProgress.svelte';
 	import ResearchSidebar from '$lib/components/research/ResearchSidebar.svelte';
@@ -25,7 +30,7 @@
 	let input = $state('');
 	let sessionId = $state<string | undefined>();
 	let isLoading = $state(false);
-	let inputElement = $state<HTMLTextAreaElement>();
+	let inputElement = $state<HTMLTextAreaElement | null>(null);
 	let bottom = $state<HTMLDivElement>();
 	let savedSessions = $state<SavedResearchSummary[]>([]);
 	let historyLoading = $state(false);
@@ -54,16 +59,16 @@
 	const elapsedMs = $derived(Math.max(clock - startedAt, progress.elapsedMs + clock - lastUpdateAt));
 	const selectedTitle = $derived(savedSessions.find((session) => session.sessionId === sessionId)?.title ?? openedTitle);
 	const suggestions = $derived([
-		{ label: 'Volume & efficiency', text: 'Compare three-point volume and efficiency across NBA players in 2025–26, with at least 200 attempts. Show the scatterplot and qualified ranking.' },
-		{ label: 'Film + shot chart', text: 'Show all Kawhi Leonard pull-up three-point makes in 2025–26, with clips and a shot chart.' },
-		{ label: 'Shooting profile', text: 'Map Stephen Curry’s 2025–26 shots by zone. Show volume and field-goal percentage.' },
-		{ label: 'Recent form', text: 'Chart Nikola Jokić’s rebounds over his final ten games of 2025–26. Compare the first five with the last five.' },
-		{ label: 'Player comparison', text: 'Compare Luka Dončić and Shai Gilgeous-Alexander’s scoring over their final ten games of 2025–26, with charts.' },
-		{ label: 'Defensive matchups', text: 'Who shot the lowest FG% against Scottie Barnes in 2025–26? Rank five players with at least 10 attempts and 25 partial possessions.' },
-		{ label: 'League leaders', text: 'Rank the top ten players by three-point percentage in 2025–26, with at least 100 attempts.' },
+		{ label: 'Volume & efficiency', text: 'Compare three-point volume and efficiency across NBA players in 2025-26, with at least 200 attempts. Show the scatterplot and qualified ranking.' },
+		{ label: 'Film + shot chart', text: 'Show all Kawhi Leonard pull-up three-point makes in 2025-26, with clips and a shot chart.' },
+		{ label: 'Shooting profile', text: 'Map Stephen Curry’s 2025-26 shots by zone. Show volume and field-goal percentage.' },
+		{ label: 'Recent form', text: 'Chart Nikola Jokić’s rebounds over his final ten games of 2025-26. Compare the first five with the last five.' },
+		{ label: 'Player comparison', text: 'Compare Luka Dončić and Shai Gilgeous-Alexander’s scoring over their final ten games of 2025-26, with charts.' },
+		{ label: 'Defensive matchups', text: 'Who shot the lowest FG% against Scottie Barnes in 2025-26? Rank five players with at least 10 attempts and 25 partial possessions.' },
+		{ label: 'League leaders', text: 'Rank the top ten players by three-point percentage in 2025-26, with at least 100 attempts.' },
 		...(data.possessionAnalytics ? [
-			{ label: 'On / off impact', text: 'Compare Toronto’s offensive, defensive and net ratings with Scottie Barnes on and off the court in 2025–26.' },
-			{ label: 'Lineup rankings', text: 'Rank Toronto’s top five lineups by net rating in 2025–26, with at least 100 offensive and defensive possessions.' }
+			{ label: 'On / off impact', text: 'Compare Toronto’s offensive, defensive and net ratings with Scottie Barnes on and off the court in 2025-26.' },
+			{ label: 'Lineup rankings', text: 'Rank Toronto’s top five lineups by net rating in 2025-26, with at least 100 offensive and defensive possessions.' }
 		] : [])
 	]);
 
@@ -265,6 +270,12 @@
 		return payload;
 	}
 	async function revealLatest(force = false) { const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 180; await tick(); if (force || nearBottom) bottom?.scrollIntoView({ behavior: scrollBehavior(), block: 'end' }); }
+	/** Examples remain editable drafts so choosing one never starts an unexpected request. */
+	async function prepareExample(question: string) {
+		if (workspaceBusy) return;
+		if (input.trim() && input !== question && !window.confirm('Replace your current draft with this example?')) return;
+		input = question; await tick(); inputElement?.focus({ preventScroll: true });
+	}
 	function submit(event: SubmitEvent) { event.preventDefault(); void sendMessage(input); }
 	function keydown(event: KeyboardEvent) { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void sendMessage(input); } }
 	/* End presentation and request helpers */
@@ -274,42 +285,43 @@
 
 {#snippet composer(home = false)}
 	<form onsubmit={submit} class:home-composer={home} class="question-composer">
-		<label for="research-question" class="sr-only">NBA research question</label>
-		<textarea id="research-question" bind:this={inputElement} bind:value={input} onkeydown={keydown} rows={1} maxlength="4000" disabled={detailLoading || historyMutating} placeholder={isLoading ? 'Prepare your next question…' : sessionId ? 'Ask a follow-up question…' : 'Ask an NBA question…'}></textarea>
-		{#if isLoading}<button type="button" onclick={cancelResearch} aria-label="Cancel research" class="composer-stop"><IconPlayerStop class="size-4" /></button>{:else}<button type="submit" disabled={detailLoading || historyMutating || !input.trim()} aria-label="Send question" class="composer-send"><IconArrowUp class="size-5" /></button>{/if}
+		<label for="research-question" class:sr-only={!home}>Your question</label>
+		<Textarea id="research-question" bind:ref={inputElement} bind:value={input} onkeydown={keydown} rows={home ? 4 : 1} maxlength={4000} disabled={detailLoading || historyMutating} placeholder={isLoading ? 'Prepare your next question...' : sessionId ? 'Ask a follow-up question...' : 'Compare NBA players, explore a team, or look closer at a game...'} class={home ? 'min-h-32 resize-none border-0 bg-transparent p-0 text-base! placeholder:text-foreground/65 shadow-none focus-visible:ring-0 dark:bg-transparent' : 'min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 text-sm! shadow-none focus-visible:ring-0 dark:bg-transparent'} />
+		<div class="composer-actions">
+			{#if home}<span class="composer-hint">Enter to ask. Shift + Enter for a new line.</span>{/if}
+			{#if isLoading}<Button type="button" variant="outline" onclick={cancelResearch} aria-label="Cancel research" class="min-h-11 min-w-11"><IconPlayerStop class="size-4" /><span class="sr-only">Cancel research</span></Button>{:else}<Button type="submit" disabled={detailLoading || historyMutating || !input.trim()} aria-label={home ? 'Ask question' : 'Send question'} class="min-h-11 gap-2 px-4">{#if home}<span>Ask question</span>{/if}<IconArrowUp class="size-4" aria-hidden="true" /></Button>{/if}
+		</div>
 	</form>
-	{#if !draftAvailable && input.trim()}<p role="status" class="mt-2 text-xs text-amber-200">Your draft could not be stored in this browser. Keep this tab open or copy it before leaving.</p>{/if}
-	{#if usage?.limited}<p class="mt-2 text-xs text-muted-foreground" title={`Resets ${new Date(usage.resetsAt).toLocaleString()}`}>{Math.max(0, usage.research.limit - usage.research.used)} of {usage.research.limit} questions left today · resets at midnight UTC</p>{/if}
+	{#if !draftAvailable && input.trim()}<p role="status" class="mt-2 text-xs text-warning">Your draft could not be stored in this browser. Keep this tab open or copy it before leaving.</p>{/if}
+	{#if usage?.limited}<p class="mt-3 text-xs text-muted-foreground" title={`Resets ${new Date(usage.resetsAt).toLocaleString()}`}>{Math.max(0, usage.research.limit - usage.research.used)} of {usage.research.limit} questions left today. Resets at midnight UTC.</p>{/if}
 {/snippet}
 
 {#snippet researchHelp()}
 	<details class="workspace-help"><summary>Research help</summary><div><p>Start with a player or team, a season and the statistic you need. Explore shooting, shot locations, matchup tables, game trends and available film. Use follow-up suggestions to refine a result.</p><p>{data.possessionAnalytics ? 'Possession analytics includes on/off, lineups and four factors.' : 'Possession analytics is not enabled in this demo.'} Tactical video tagging and reliable event-level attribution to a named defender are still limited.</p><p>Check the source and sample size on each answer. Report an issue below an answer when something looks wrong. Saved research is kept for up to 90 days, within account storage limits; video exports last 24 hours.</p></div></details>
 {/snippet}
 
-<div class="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 sm:px-8">
+<div class="workspace-shell mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 sm:px-10">
 	<a class="skip-link" href="#research-main">Skip to research</a>
-	<header class="workspace-header sticky top-0 z-30 flex min-w-0 shrink-0 items-center justify-between gap-3 border-b border-border bg-background py-3">
-		<a href="/" class="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight"><IconBallBasketball class="size-6 text-sky-400" />Hoop Hub<span class="ml-1 hidden text-xs font-normal text-muted-foreground sm:inline">NBA research</span></a>
-		<div class="flex items-center gap-1 lg:hidden"><button type="button" onclick={() => historyOpen = true} aria-label="Open saved research" class="workspace-icon"><IconHistory class="size-4" /></button><button type="button" onclick={() => void newResearch()} disabled={workspaceBusy} aria-label="New research" class="workspace-icon"><IconPlus class="size-4" /></button></div>
-		<div class="flex min-w-0 items-center gap-2"><a href="/boards" class="workspace-link">Boards</a><span class="hidden max-w-60 truncate text-xs text-muted-foreground lg:block">{selectedTitle ?? data.user?.name ?? 'Your research workspace'}</span>{#if data.user?.mode === 'invite'}<button type="button" onclick={() => void signOut()} disabled={workspaceBusy} class="workspace-link">Sign out</button>{/if}</div>
+	<header class="workspace-header">
+		<a href="/" class="brand-link"><IconBallBasketball class="size-6 text-primary" aria-hidden="true" /><span>Hoop Hub</span></a>
+		<nav aria-label="Workspace" class="workspace-nav">
+			<Button variant="ghost" onclick={() => historyOpen = true} aria-label="Open saved research" class="min-h-11 min-w-11 px-3"><IconHistory class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Saved research</span></Button>
+			{#if messages.length}<Button variant="outline" onclick={() => void newResearch()} disabled={workspaceBusy} aria-label="New research" class="min-h-11 min-w-11 px-3"><IconPlus class="size-4" aria-hidden="true" /><span class="hidden md:inline">New research</span></Button>{/if}
+			<Button href="/boards" variant="ghost" class="min-h-11 px-3">Boards</Button>
+			<ThemeToggle />
+			{#if data.user?.mode === 'invite'}<Button variant="ghost" onclick={() => void signOut()} disabled={workspaceBusy} class="min-h-11 px-3">Sign out</Button>{/if}
+		</nav>
 	</header>
+	<ResearchSidebar sessions={savedSessions} selectedId={sessionId} loading={historyLoading} error={historyError} disabled={workspaceBusy} open={historyOpen} search={historySearch} onsearch={searchHistory} hasMore={Boolean(nextCursor)} onclose={() => historyOpen = false} onselect={(id) => void goto(researchUrl(id), { noScroll: true, keepFocus: true })} onnew={() => void newResearch()} onrename={renameResearch} ondelete={deleteResearch} onreload={() => void loadHistory()} onmore={() => void loadHistory(true)} />
 	<div class="workspace-grid flex-1">
-		<ResearchSidebar sessions={savedSessions} selectedId={sessionId} loading={historyLoading} error={historyError} disabled={workspaceBusy} open={historyOpen} search={historySearch} onsearch={searchHistory} hasMore={Boolean(nextCursor)} onclose={() => historyOpen = false} onselect={(id) => void goto(researchUrl(id), { noScroll: true, keepFocus: true })} onnew={() => void newResearch()} onrename={renameResearch} ondelete={deleteResearch} onreload={() => void loadHistory()} onmore={() => void loadHistory(true)} />
-		<main id="research-main" tabindex="-1" class="flex min-w-0 flex-col lg:pl-7">
-			{#if pageError}<p role="status" class="mt-5 rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-sm leading-6 text-amber-200">{pageError}</p>{/if}
+		<main id="research-main" tabindex="-1" class="flex min-w-0 flex-col">
+			{#if pageError}<p role="status" class="mt-5 border border-warning-border px-3 py-2 text-sm leading-6 text-warning">{pageError}</p>{/if}
 			{#if detailLoading}<p role="status" class="py-6 text-sm text-muted-foreground">Opening saved research…</p>{/if}
 			{#if !messages.length}
-				<section class="research-start">
-					<h1>NBA stats and film</h1>
-					<p class="start-description">Ask about players, teams, or games. Get stats, charts, and available clips.</p>
-					{@render composer(true)}
-					<div class="example-heading"><h2>Try a question</h2></div>
-					<div class="example-questions">{#each suggestions.slice(0, 3) as suggestion}<button type="button" onclick={() => void sendMessage(suggestion.text)} disabled={workspaceBusy}><span>{suggestion.label}</span><p>{suggestion.text}</p></button>{/each}</div>
-					<details class="more-examples"><summary>More examples</summary><div class="example-questions">{#each suggestions.slice(3) as suggestion}<button type="button" onclick={() => void sendMessage(suggestion.text)} disabled={workspaceBusy}><span>{suggestion.label}</span><p>{suggestion.text}</p></button>{/each}</div></details>
-					{@render researchHelp()}
-				</section>
+				<ResearchStart {suggestions} disabled={workspaceBusy} onselect={(question) => void prepareExample(question)}>{@render composer(true)}</ResearchStart>
+				{@render researchHelp()}
 			{:else}
-				<h1 class="sr-only">{selectedTitle ?? 'NBA research'}</h1>
+				{#if sessionId}{#key sessionId}<ResearchTitle title={selectedTitle ?? 'NBA research'} disabled={workspaceBusy} onrename={(title) => renameResearch(sessionId!, title)} />{/key}{:else}<h1 class="sr-only">NBA research</h1>{/if}
 				<div class="research-conversation space-y-6 py-5">
 					{#each messages as message, messageIndex (message.id)}
 						{#if message.role === 'user'}
@@ -335,42 +347,31 @@
 </div>
 
 <style>
+	.workspace-header { display: flex; position: sticky; top: 0; z-index: 30; min-height: 76px; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--color-border); background: var(--color-background); }
+	.brand-link { display: inline-flex; align-items: center; flex-shrink: 0; gap: 10px; font-size: 16px; font-weight: 600; letter-spacing: -.04em; }
+	.workspace-nav { display: flex; align-items: center; gap: 4px; }
 	.workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
 	.workspace-grid > main { align-self: stretch; }
-	.workspace-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-muted-foreground); }
-	.workspace-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 12px; color: var(--color-action); white-space: nowrap; }
-	.research-start { width: 100%; max-width: 960px; margin: auto 0; padding: 54px 0; }
-	.research-start h1 { font-size: 32px; font-weight: 500; letter-spacing: -.03em; line-height: 1.25; text-wrap: balance; }
-	.start-description { color: var(--color-muted-foreground); font-size: 14px; line-height: 1.8; margin: 16px 0 28px; max-width: 65ch; }
-	.question-composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px; background: var(--color-card); border: 1px solid var(--color-input); border-radius: var(--radius-xl); }
-	.question-composer:focus-within { border-color: var(--color-focus); }
-	.question-composer textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 168px; padding: 10px; background: transparent; resize: none; outline: none; font-size: 16px; line-height: 24px; }
-	.question-composer textarea::placeholder { color: var(--color-muted-foreground); }
-	.composer-send, .composer-stop { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: var(--radius-md); }
-	.composer-send { background: var(--color-action-fill); color: var(--color-action-ink); }
-	.composer-send:disabled { opacity: .35; }
-	.composer-stop { color: var(--color-warning); border: 1px solid var(--color-warning); }
-	.example-heading { margin: 32px 0 10px; font-size: 12px; color: var(--color-muted-foreground); }
-	.example-questions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-	.example-questions button { min-width: 0; padding: 12px 0; text-align: left; border-top: 1px solid var(--color-border); }
-	.example-questions button:hover span { color: var(--color-foreground); }
-	.example-questions span { font-size: 13px; font-weight: 500; color: var(--color-action); }
-	.example-questions p { margin-top: 7px; font-size: 12px; line-height: 1.75; color: var(--color-muted-foreground); overflow-wrap: anywhere; }
-	.more-examples { margin-top: 12px; font-size: 12px; color: var(--color-action); }
-	summary { cursor: pointer; } .more-examples > summary { width: fit-content; min-height: 44px; align-content: center; }
-	.workspace-help { font-size: 12px; color: var(--color-muted-foreground); margin: 20px 0; max-width: 70ch; }
-	.workspace-help summary { min-height: 44px; align-content: center; }
+	.question-composer { display: flex; align-items: flex-end; gap: 8px; padding: 6px; background: var(--color-card); border: 1px solid var(--color-input); }
+	.question-composer:focus-within { border-color: var(--color-focus); outline: 1px solid var(--color-focus); }
+	.question-composer > :global(textarea) { flex: 1; min-width: 0; max-height: 192px; }
+	.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+	.home-composer { display: flex; flex-direction: column; align-items: stretch; padding: 22px; gap: 18px; background: var(--color-muted); }
+	.home-composer > label { font-size: 12px; font-weight: 600; }
+	.home-composer > :global(textarea) { min-height: 128px; max-height: 192px; line-height: 1.8; }
+	.composer-hint { color: color-mix(in srgb, var(--color-foreground) 70%, var(--color-background)); font-size: 11px; line-height: 1.7; }
+	.composer-actions > :global(button) { margin-left: auto; }
+	.workspace-help { font-size: 12px; color: var(--color-muted-foreground); margin: 20px 0 36px; max-width: 70ch; }
+	.workspace-help summary { min-height: 44px; align-content: center; cursor: pointer; }
 	.workspace-help div { display: grid; gap: 10px; padding: 8px 0; line-height: 1.8; }
 	.question-context { font-size: 13px; line-height: 1.7; color: var(--color-muted-foreground); border-bottom: 1px solid var(--color-border); padding-bottom: 12px; overflow-wrap: anywhere; }
-	.question-context summary { min-height: 32px; align-content: center; color: var(--color-foreground); }
+	.question-context summary { min-height: 32px; align-content: center; color: var(--color-foreground); cursor: pointer; }
 	.question-context p { padding-top: 12px; max-width: 70ch; }
-	.request-error { border: 1px solid var(--color-warning-border); padding: 14px; border-radius: var(--radius-md); color: var(--color-warning); font-size: 14px; line-height: 1.7; }
+	.request-error { border: 1px solid var(--color-warning-border); padding: 14px; color: var(--color-warning); font-size: 14px; line-height: 1.7; }
 	.request-error div { display: flex; gap: 16px; margin-top: 8px; }
 	.request-error button { min-height: 44px; text-decoration: underline; text-underline-offset: 4px; font-size: 13px; }
 	.result-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; color: var(--color-muted-foreground); font-size: 12px; }
 	.result-meta > :global(div) { min-width: 0; max-width: 100%; }
-	button { cursor: pointer; } button:disabled { cursor: default; }
 	:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
-	@media (min-width: 1024px) { .workspace-grid { grid-template-columns: 240px minmax(0, 1fr); } }
-	@media (max-width: 640px) { .research-start { padding: 32px 0; } .research-start h1 { font-size: 28px; } .example-questions { grid-template-columns: minmax(0,1fr); gap: 4px; } .workspace-header { flex-wrap: wrap; } .workspace-link { padding: 0 5px; } .question-context summary { min-height: 44px; } }
+	@media (max-width: 640px) { .workspace-header { min-height: 68px; gap: 6px; } .brand-link { font-size: 14px; gap: 7px; } .workspace-nav { gap: 0; } .home-composer { padding: 18px; } .composer-hint { display: none; } .question-context summary { min-height: 44px; } }
 </style>

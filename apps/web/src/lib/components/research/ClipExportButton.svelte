@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import { IconDownload, IconMovie } from '@tabler/icons-svelte';
+	import { IconDownload, IconMovie } from '$lib/components/icons';
 	import { MAX_EXPORT_CLIPS, type ClipExportJob } from '$lib/contracts/clip-export-contract';
 	import { getClipExportExpiry } from '$lib/presentation/clip-export';
 	let { sessionId, turnId, artifactIndex, clipCount }: { sessionId: string; turnId: string; artifactIndex: number; clipCount: number } = $props();

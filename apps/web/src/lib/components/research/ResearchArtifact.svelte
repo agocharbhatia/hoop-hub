@@ -45,6 +45,9 @@
 </script>
 
 <div class="artifact-surface">
+	{#if artifact.type !== 'text_block'}
+		<div class="finding-footer"><div class="view-actions">{#if offersData}<button type="button" aria-pressed={dataOpen} onclick={() => dataOpen = !dataOpen}>{dataOpen ? 'Visual' : 'Data'}</button>{/if}<span class="source-label">{sourceKind}</span></div><ArtifactActions {artifact} artifactIndex={index} context={exportContext} sessionId={pending ? undefined : result?.sessionId} turnId={pending ? undefined : result?.researchTurnId} disabled={pending} /></div>
+	{/if}
 	{#if dataOpen && offersData}<ArtifactTable artifact={artifactDataTable(artifact, view)} {question} initialLayout="table" />
 	{:else if artifact.type === 'split_comparison'}<SplitComparison {artifact} />
 	{:else if artifact.type === 'scatter_chart'}<ShootingExplorer {artifact} initialView={view} onviewchange={updateView} />
@@ -57,13 +60,13 @@
 	{:else if artifact.type === 'video_playlist'}<VideoPlaylist {artifact} player={result ? playlistPlayer(artifact, result) : undefined} {selectedEvent} onselectevent={onselectevent} />
 	{:else if artifact.type === 'text_block'}<p>{artifact.text}</p>{/if}
 	{#if artifact.type !== 'text_block'}
-		<div class="finding-footer"><div class="view-actions">{#if offersData}<button type="button" aria-pressed={dataOpen} onclick={() => dataOpen = !dataOpen}>{dataOpen ? 'Visual' : 'Data'}</button>{/if}<span class="source-label">{sourceKind}</span></div><ArtifactActions {artifact} artifactIndex={index} context={exportContext} sessionId={pending ? undefined : result?.sessionId} turnId={pending ? undefined : result?.researchTurnId} disabled={pending} /></div>
+
 		{#if canRefine}<ResearchRefinements {artifact} {view} scope={result!.effectiveScope} sessionId={result!.sessionId!} turnId={result!.researchTurnId!} artifactIndex={index} {disabled} onrefine={onrefine!} />{/if}
 		{#if !pending && artifact.type === 'video_playlist' && result?.sessionId && result.researchTurnId && artifact.clips.length}<div class="clip-export"><ClipExportButton sessionId={result.sessionId} turnId={result.researchTurnId} artifactIndex={index} clipCount={artifact.clips.length} /></div>{/if}
 	{/if}
 </div>
 
 <style>
-	.artifact-surface { min-width: 0; } .finding-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 18px; padding-top: 9px; border-top: 1px solid var(--color-border); } .view-actions { display: flex; align-items: center; gap: 13px; } .view-actions button { font-size: 12px; color: var(--color-action); cursor: pointer; padding: 6px 2px; } .view-actions button[aria-pressed=true] { color: var(--color-control-foreground); } .source-label { color: var(--color-muted-foreground); font-size: 12px; } button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; } .clip-export { margin-top: 10px; }
+	.artifact-surface { min-width: 0; } .finding-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 9px; border-bottom: 1px solid var(--color-border); } .view-actions { display: flex; align-items: center; gap: 13px; } .view-actions button { font-size: 12px; color: var(--color-action); cursor: pointer; padding: 6px 2px; } .view-actions button[aria-pressed=true] { color: var(--color-control-foreground); } .source-label { color: var(--color-muted-foreground); font-size: 12px; } button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; } .clip-export { margin-top: 10px; }
 @media (max-width: 850px) { button { min-height: 44px; } }
 </style>

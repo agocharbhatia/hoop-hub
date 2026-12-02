@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { IconChevronDown } from '@tabler/icons-svelte';
+	import { IconChevronDown } from '$lib/components/icons';
 	import EntityAvatar from '$lib/components/entities/EntityAvatar.svelte';
 	import { resolvePlayerEntity, resolveTeamEntity } from '$lib/entities/entity-media';
 	import type { SplitComparisonArtifact } from '$lib/contracts/split-comparison';
@@ -15,7 +15,7 @@
 	<div class="metrics">{#each artifact.metrics as metric (metric.key)}{@const delta = splitDelta(metric)}{@const positions = splitPositions(metric)}
 		<div class="metric" class:expanded={expanded === metric.key}>
 			<button type="button" class="metric-main" disabled={!metric.support.length} aria-expanded={metric.support.length ? expanded === metric.key : undefined} aria-label={`${metric.label}: ${cohortLabel(artifact.cohorts[0])} ${splitValue(metric.values[0], metric)}, ${cohortLabel(artifact.cohorts[1])} ${splitValue(metric.values[1], metric)}. Change ${delta.text}.${metric.support.length ? ' Inspect source counts.' : ''}`} onclick={() => expanded = expanded === metric.key ? null : metric.key}>
-				<span class="metric-name">{metric.label}{#if metric.support.length}<IconChevronDown size={12} />{/if}{#if metric.unit !== '%'}<small>{metric.unit}</small>{/if}</span>
+				<span class="metric-name">{metric.label}{#if metric.support.length}<IconChevronDown width={12} height={12} />{/if}{#if metric.unit !== '%'}<small>{metric.unit}</small>{/if}</span>
 				<strong class="baseline">{splitValue(metric.values[0], metric)}</strong><strong>{splitValue(metric.values[1], metric)}</strong><span class={`delta ${delta.tone}`} title={`${artifact.cohorts[1].label} relative to ${artifact.cohorts[0].label}`}>{delta.text}</span>
 				{#if positions}<span class="movement" aria-hidden="true"><span class="track"></span><span class="connector" style={`left:${Math.min(...positions)}%;width:${Math.abs(positions[1] - positions[0])}%`}></span><i style={`left:${positions[0]}%`}></i><i class="second" style={`left:${positions[1]}%`}></i></span>{/if}
 			</button>
