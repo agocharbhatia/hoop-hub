@@ -608,7 +608,7 @@ describe('bootstrapCurrentSeasonNightly', () => {
 						names: ['Stephen Curry', 'Precious Achiuwa']
 					},
 					metrics: ['pts'],
-					filters: {}
+					filters: { season: '2023-24' }
 				}
 			},
 			new Date('2026-04-02T05:00:00.000Z')

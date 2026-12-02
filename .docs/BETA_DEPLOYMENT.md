@@ -12,7 +12,7 @@ cp deploy/beta.env.example .env.beta
 
 Fill in `OPENAI_API_KEY` and `OPENAI_AGENT_MODEL`. Keep `.env.beta` private; it is excluded from Git and Docker build context. Production uses invite authentication automatically. `bun run preview` remains a loopback-only local development flow and is not the beta deployment command.
 
-The defaults limit each account to 30 research starts/day, five/minute, one active question and three video exports/day. Four research/model calls may run globally; one export worker consumes a bounded queue. Counts reset at midnight UTC and survive restarts. App dollar spending caps are disabled; model usage remains available in research traces. Token prices are not required to serve research.
+Per-account question and export quotas are disabled by default. Invite deployments can opt into quotas using `HOOP_HUB_RESEARCH_PER_DAY`, `HOOP_HUB_RESEARCH_PER_MINUTE`, and `HOOP_HUB_EXPORTS_PER_DAY`. The server runs up to four research operations at once by default through `HOOP_HUB_CONCURRENT_RESEARCH` and queues up to 64 more for up to 90 seconds. Questions in the same conversation run in order. Model calls use the same worker ceiling, and clip compilation has a separate queue and one worker. Configured invite daily quotas reset at midnight UTC and survive restarts. Model usage remains available in research traces.
 
 Externally displayed provider data needs applicable permission. The example leaves `HOOP_HUB_NBA_PUBLIC_DISPLAY_ALLOWED=0` and PBP Stats disabled. A subscription or unauthenticated endpoint alone does not establish redistribution rights. Record confirmed permission before setting NBA display permission to `1`; research and video-export creation otherwise return a clear unavailable response. Enable PBP Stats separately only when its entitlement and public-display flags are appropriate. This implementation does not acquire any data rights or paid subscription.
 
@@ -53,7 +53,7 @@ Do not start sending invites until the deployed URL passes the hosted checks bel
 
 ## Invite, reset and revoke
 
-For an open demo, set `HOOP_HUB_AUTH_MODE=public` in the deployment's Compose environment. Opening `/` creates an opaque, HttpOnly, 14-day visitor session without an email or password. Each browser owns separate saved research; API requests cannot choose another visitor's identity. Request, export, and concurrency limits still apply. Clearing browser storage or letting the session expire loses access to that visitor's workspace. Invite mode remains available for deployments that require accounts.
+For an open demo, set `HOOP_HUB_AUTH_MODE=public` in the deployment's Compose environment. Opening `/` creates an opaque, HttpOnly, 14-day visitor session without an email or password. Each browser owns separate saved research. Waiting questions show progress and can be canceled. Clearing browser storage or letting the session expire loses access to that visitor's workspace. Invite mode remains available for deployments that require accounts.
 
 ```bash
 docker compose exec app bun --bun scripts/beta-admin.ts invite tester@example.com "Tester name"

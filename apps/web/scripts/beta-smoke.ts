@@ -33,13 +33,14 @@ export async function smokeProductionServer(): Promise<void> {
 	/* HTTP fixture helpers */
 	let server: ReturnType<typeof spawn> | undefined;
 	let logs = '';
-	const start = async () => {
+	const start = async (mode: 'invite' | 'public' = 'invite') => {
 		server = spawn('node', ['build/start-server.mjs'], { cwd: resolve('.'), env: {
 			...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: String(port), ORIGIN: origin,
-			HOOP_HUB_AUTH_MODE: 'invite', HOOP_HUB_DB_PATH: dataPath, HOOP_HUB_EXPORT_DIR: join(directory, 'exports'), HOOP_HUB_BACKUP_DIR: join(directory, 'backups'),
+			HOOP_HUB_AUTH_MODE: mode, HOOP_HUB_DB_PATH: dataPath, HOOP_HUB_EXPORT_DIR: join(directory, 'exports'), HOOP_HUB_BACKUP_DIR: join(directory, 'backups'),
 			OPENAI_BASE_URL: `${modelOrigin}/v1`, OPENAI_API_KEY: 'synthetic-not-a-live-credential', OPENAI_AGENT_MODEL: 'synthetic-model',
 			HOOP_HUB_DATA_USE: 'public', HOOP_HUB_NBA_PUBLIC_DISPLAY_ALLOWED: '1',
-			HOOP_HUB_ENABLE_LIVE_NBA: '0', HOOP_HUB_ENABLE_LIVE_PBPSTATS: '0', HOOP_HUB_PBPSTATS_PUBLIC_DISPLAY_ALLOWED: '0', HOOP_HUB_RESEARCH_PER_DAY: '2'
+			HOOP_HUB_ENABLE_LIVE_NBA: '0', HOOP_HUB_ENABLE_LIVE_PBPSTATS: '0', HOOP_HUB_PBPSTATS_PUBLIC_DISPLAY_ALLOWED: '0',
+			HOOP_HUB_RESEARCH_PER_DAY: '2', HOOP_HUB_RESEARCH_PER_MINUTE: '5', HOOP_HUB_CONCURRENT_RESEARCH: '1'
 		}, stdio: ['ignore', 'pipe', 'pipe'] });
 		server.stdout?.on('data', (chunk) => { logs = (logs + chunk.toString()).slice(-20_000); });
 		server.stderr?.on('data', (chunk) => { logs = (logs + chunk.toString()).slice(-20_000); });
@@ -114,7 +115,55 @@ export async function smokeProductionServer(): Promise<void> {
 		assert.equal((await request(`/api/research/${id}`, a)).status, 200); assert.equal((await request(`/api/query-trace/${traceId}`, a)).status, 200);
 		assert.equal((await request('/api/auth/sign-out', a, 'POST')).status, 204); assert.equal((await request('/api/research', a)).status, 401);
 		assert.ok(!logs.includes('synthetic beta testing passphrase')); assert.ok(!logs.includes(alice.token));
-		console.log('Production HTTP smoke passed: invites, cookies, ownership, CSRF, body limits, feedback, downloads, admitted model SSE, disconnect cancellation, quotas and restart persistence. Model calls used a loopback fixture; no external API calls.');
+
+		await stop(); await start('public');
+		const guests: string[] = [];
+		for (let batch = 0; batch < 8; batch++) {
+			guests.push(...await Promise.all(Array.from({ length: 16 }, async () => {
+				const home = await request('/');
+				assert.equal(home.status, 200, 'Visitors sharing an IP should be able to open a workspace');
+				const cookie = home.headers.get('set-cookie')?.split(';')[0];
+				assert.ok(cookie?.startsWith(`${AUTH_COOKIE}=`));
+				await home.arrayBuffer();
+				return cookie;
+			})));
+		}
+		assert.equal(new Set(guests).size, 128);
+		const visitors = guests.slice(0, 8);
+		const startBurst = performance.now();
+		const burst = await Promise.all(Array.from({ length: 40 }, async (_, index) => {
+			// Keep more than five requests on one visitor to exercise the old minute and account limits.
+			const visitor = index < 16 ? visitors[0] : visitors[index % visitors.length];
+			const response = await fetch(`${origin}/api/query`, { method: 'POST', headers: {
+				cookie: visitor, origin, 'content-type': 'application/json', accept: 'text/event-stream'
+			}, body: JSON.stringify({ question: `Give me a recipe for soup ${index}.` }), signal: AbortSignal.timeout(20000) });
+			assert.equal(response.status, 200);
+			const stream = await response.text();
+			assert.doesNotMatch(stream, /event: error/);
+			const message = stream.match(/^event: result\ndata: (.+)$/m);
+			assert.ok(message);
+			const result = JSON.parse(message[1]);
+			assert.match(result.answer, /synthetic out-of-scope/);
+			assert.ok(result.sessionId && result.researchTurnId);
+			return { sessionId: result.sessionId, queued: stream.includes('Waiting for a research slot'), ms: Math.round(performance.now() - startBurst) };
+		}));
+		assert.equal(new Set(burst.map(({ sessionId }) => sessionId)).size, burst.length);
+		assert.ok(burst.some(({ queued }) => queued));
+		const publicUsage = await (await request('/api/usage', visitors[0])).json();
+		assert.deepEqual(publicUsage.research, { used: 0, limit: 0 });
+		assert.equal((await request(`/api/research/${burst[0].sessionId}`, visitors[0])).status, 200);
+		assert.equal((await request(`/api/research/${burst[0].sessionId}`, visitors[1])).status, 404);
+		console.log(`Public HTTP burst passed: ${guests.length} visitors joined from one IP, ${burst.length}/${burst.length} questions completed across ${visitors.length} visitors with one worker, ${burst.filter(({ queued }) => queued).length} queued, all finished within ${Math.max(...burst.map(({ ms }) => ms))} ms.`);
+
+		const callsBeforeRetry = (await modelStatus()).calls;
+		await fetch(`${modelOrigin}/fixture/fail-next`);
+		const recovered = await request('/api/query', visitors[0], 'POST', { question: 'Give me a recipe for pasta.' });
+		assert.equal(recovered.status, 200, 'A one-off model 503 should recover within the research request');
+		assert.match((await recovered.json()).answer, /synthetic out-of-scope/);
+		assert.equal((await modelStatus()).calls, callsBeforeRetry + 2);
+		console.log('A temporary model error recovered on one retry.');
+
+		console.log('Production HTTP smoke passed: invites, cookies, ownership, CSRF, body limits, feedback, downloads, admitted model SSE, disconnect cancellation, optional invite quotas and restart persistence. All model calls used a loopback fixture.');
 	} catch (error) { console.error(logs); throw error; } finally {
 		await stop();
 		if (modelServer.exitCode === null) { const exit = once(modelServer, 'exit'); modelServer.kill(); await exit; }

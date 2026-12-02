@@ -326,12 +326,13 @@ describe('nightly bootstrap end-to-end coverage', () => {
 						names: ['Stephen Curry', 'Precious Achiuwa']
 					},
 					metrics: ['pts'],
-					filters: {}
+					filters: { season: '2023-24' }
 				}
 			},
 			NEXT_DAY_QUERY_NOW
 		);
 		assert.equal(structuredResponse.status, 'ok');
+		assert.equal(structuredResponse.provenance.resolvedQuery?.filters.season, '2023-24');
 		assert.notEqual(structuredResponse.provenance.sourceCalls[0]?.cacheStatus, 'miss');
 		assert.equal(structuredResponse.provenance.sourceCalls[0]?.sourceStatus, 'ok');
 	});

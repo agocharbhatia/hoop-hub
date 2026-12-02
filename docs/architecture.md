@@ -46,7 +46,7 @@ The [engineering evidence guide](engineering-evidence.md) links each behavior to
 
 [Authentication](../apps/web/src/lib/server/beta/auth.ts) uses opaque sessions and hashed invitation tokens. Ownership is enforced inside research, board, trace, feedback, and export access paths. Credential routes have persistent throttles; deployed responses avoid caching private research.
 
-[Admission controls](../apps/web/src/lib/server/beta/limits.ts) permit one active research operation per user and bound global concurrency. Daily research limits are configurable and unrestricted by default; per-minute and concurrency limits still apply. Quota state persists in SQLite; active-work accounting is process-local.
+[Research admission](../apps/web/src/lib/server/beta/limits.ts) queues bursts and gives independent conversations up to four active workers by default. Follow-ups in the same conversation run in submission order. Cancellation removes waiting work, and a worker becomes available when its operation settles. Public visitors have no per-account request quotas. Invite deployments can configure quotas that persist in SQLite. The worker queues live in the application process.
 
 Saved research has retention and payload limits. [Clip compilation](../apps/web/src/lib/server/clip-exports/service.ts) accepts events from an owned saved playlist instead of client-supplied media URLs or FFmpeg arguments. It uses one worker, a bounded queue, a 40-clip selection limit, and bounded download/compile resources. Completed downloads expire after 24 hours. Interrupted jobs are surfaced as failed after restart rather than reported as still running.
 

@@ -18,7 +18,6 @@ export function createInvite(email: string, name: string, store: BetaStore = get
 	const userId = store.db.transaction(() => {
 		const user = store.db.query<User, string>('SELECT * FROM beta_users WHERE email=?').get(normalized);
 		const id = user?.id ?? randomUUID();
-		if (!user && store.db.query<{ count: number }>('SELECT COUNT(*) AS count FROM beta_users').get()!.count >= 100) throw new BetaError('The invite-only beta is limited to 100 accounts.');
 		if (!user) store.db.query('INSERT INTO beta_users(id,email,name,status,created_at) VALUES (@id,@email,@name,\'invited\',@now)').run({ id, email: normalized, name: name.trim(), now });
 		store.db.query('DELETE FROM beta_invites WHERE user_id=?').run(id);
 		store.db.query('INSERT INTO beta_invites VALUES (@hash,@id,@expiresAt)').run({ hash: hashToken(token), id, expiresAt });
@@ -67,9 +66,8 @@ export function authenticate(token: string | undefined, store: BetaStore = getBe
 }
 
 /** A browser gets its own saved research without collecting an email or requiring sign-in. */
-export function createGuest(ip: string, store: BetaStore = getBetaStore(), now = Date.now()) {
+export function createGuest(store: BetaStore = getBetaStore(), now = Date.now()) {
 	return store.db.transaction(() => {
-		throttleLogin(ip, undefined, store, now);
 		const id = `guest-${randomUUID()}`;
 		store.db.query("INSERT INTO beta_users(id,email,name,status,created_at) VALUES (@id,@email,'Your research workspace','active',@now)")
 			.run({ id, email: `${id}@visitor.invalid`, now });
@@ -129,9 +127,9 @@ async function verifyPassword(password: string, record: string): Promise<boolean
 }
 function issueSession(userId: string, store: BetaStore, now: number) {
 	const token = randomBytes(32).toString('base64url');
-	store.db.query('DELETE FROM beta_sessions WHERE expires_at<=?').run(now);
+	// Daily maintenance handles other users' expired rows so joining stays proportional to this account's sessions.
 	store.db.query(`DELETE FROM beta_sessions WHERE user_id=@userId AND token_hash NOT IN
-		(SELECT token_hash FROM beta_sessions WHERE user_id=@userId ORDER BY created_at DESC LIMIT 4)`).run({ userId });
+		(SELECT token_hash FROM beta_sessions WHERE user_id=@userId AND expires_at>@now ORDER BY created_at DESC LIMIT 4)`).run({ userId, now });
 	store.db.query('INSERT INTO beta_sessions VALUES (@hash,@userId,@expiresAt,@now)').run({ hash: hashToken(token), userId, expiresAt: now + SESSION_SECONDS * 1000, now });
 	return { token, principal: authenticate(token, store, now)! };
 }

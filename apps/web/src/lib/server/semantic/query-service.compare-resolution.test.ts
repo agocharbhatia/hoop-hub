@@ -35,7 +35,7 @@ describe('executeSemanticQuery comparison canonicalization', () => {
 						ids: ['201939', '203081']
 					},
 					metrics: ['pts'],
-					filters: {}
+					filters: { season: '2023-24' }
 				}
 			},
 			new Date('2026-03-25T12:00:00.000Z')
@@ -46,7 +46,7 @@ describe('executeSemanticQuery comparison canonicalization', () => {
 			ids: ['201939', '203081'],
 			names: ['Stephen Curry', 'Damian Lillard']
 		});
-		assert.equal(response.provenance.resolvedQuery?.filters.season, '2025-26');
+		assert.equal(response.provenance.resolvedQuery?.filters.season, '2023-24');
 		assert.equal(response.provenance.resolvedQuery?.filters.seasonType, 'Regular Season');
 	});
 
@@ -60,7 +60,7 @@ describe('executeSemanticQuery comparison canonicalization', () => {
 						names: ['stephen curry', 'damian lillard']
 					},
 					metrics: ['pts'],
-					filters: {}
+					filters: { season: '2023-24' }
 				}
 			},
 			new Date('2026-03-25T12:00:00.000Z')
@@ -71,7 +71,7 @@ describe('executeSemanticQuery comparison canonicalization', () => {
 			ids: ['201939', '203081'],
 			names: ['Stephen Curry', 'Damian Lillard']
 		});
-		assert.equal(response.provenance.resolvedQuery?.filters.season, '2025-26');
+		assert.equal(response.provenance.resolvedQuery?.filters.season, '2023-24');
 		assert.equal(response.provenance.resolvedQuery?.filters.seasonType, 'Regular Season');
 	});
 });

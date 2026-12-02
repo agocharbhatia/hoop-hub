@@ -952,7 +952,7 @@ describe('GET /api/query-trace/:traceId', () => {
 		assert.equal(payload.resolvedQuery.filters.seasonType, 'Regular Season');
 	});
 
-	test('returns canonical comparison resolution in structured traces', async () => {
+	test('retains canonical comparison scope in the trace when the requested season is missing', async () => {
 		const statsResponse = await statsPost({
 			request: new Request('http://localhost/api/stats/query', {
 				method: 'POST',
@@ -982,7 +982,7 @@ describe('GET /api/query-trace/:traceId', () => {
 		};
 
 		assert.equal(response.status, 200);
-		assert.equal(payload.status, 'ok');
+		assert.equal(payload.status, 'coverage_gap');
 		assert.deepEqual(payload.resolvedQuery.subject, {
 			ids: ['201939', '203081'],
 			names: ['Stephen Curry', 'Damian Lillard']

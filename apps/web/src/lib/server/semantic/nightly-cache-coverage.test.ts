@@ -61,7 +61,7 @@ describe('semantic nightly cache coverage', () => {
 							names: ['Stephen Curry', 'Damian Lillard']
 						},
 						metrics: ['pts'],
-						filters: {}
+						filters: { season: '2023-24' }
 					}
 				},
 				new Date('2026-03-25T12:00:00.000Z')

@@ -15,14 +15,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (config.mode !== 'local' && path.startsWith('/dev/')) return new Response('Not found', { status: 404 });
 	let user = config.mode === 'local' ? LOCAL_PRINCIPAL : authenticate(event.cookies.get(AUTH_COOKIE));
 	if (!user && config.mode === 'public' && event.request.method === 'GET' && path === '/') {
-		try {
-			const guest = createGuest(event.getClientAddress());
-			event.cookies.set(AUTH_COOKIE, guest.token, { path: '/', httpOnly: true, secure: event.url.protocol === 'https:', sameSite: 'lax', maxAge: SESSION_SECONDS });
-			user = guest.principal;
-		} catch (error) {
-			if (error instanceof BetaError) return new Response(error.message, { status: error.status, headers: { 'Retry-After': String(error.retryAfter) } });
-			throw error;
-		}
+		const guest = createGuest();
+		event.cookies.set(AUTH_COOKIE, guest.token, { path: '/', httpOnly: true, secure: event.url.protocol === 'https:', sameSite: 'lax', maxAge: SESSION_SECONDS });
+		user = guest.principal;
 	}
 	event.locals.user = user;
 	if (!user && !PUBLIC_ROUTES.has(path) && !path.startsWith('/_app/')) {

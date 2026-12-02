@@ -76,7 +76,7 @@ function formatMetricLabel(metricId: string): string {
 	return metricId.toUpperCase();
 }
 
-function extractResultSet(payload: unknown, expectedNames?: string[]): ResultSet {
+function extractResultSet(payload: unknown, expectedNames?: string[], requireName = false): ResultSet {
 	if (!payload || typeof payload !== 'object') {
 		throw new SemanticExtractionError('Payload is not an object.');
 	}
@@ -86,7 +86,10 @@ function extractResultSet(payload: unknown, expectedNames?: string[]): ResultSet
 		resultSets?: Array<{ name?: string; headers?: unknown; rowSet?: unknown }>;
 	};
 
-	if (candidate.resultSet && Array.isArray(candidate.resultSet.headers) && Array.isArray(candidate.resultSet.rowSet)) {
+	const normalizedNames = new Set(expectedNames ?? []);
+	const matchesName = (name?: string) => name !== undefined && normalizedNames.has(name);
+	if (candidate.resultSet && (!requireName || matchesName(candidate.resultSet.name)) &&
+		Array.isArray(candidate.resultSet.headers) && Array.isArray(candidate.resultSet.rowSet)) {
 		return {
 			headers: candidate.resultSet.headers.map((value) => String(value)),
 			rowSet: candidate.resultSet.rowSet as unknown[][]
@@ -97,17 +100,14 @@ function extractResultSet(payload: unknown, expectedNames?: string[]): ResultSet
 		throw new SemanticExtractionError('Payload does not contain a readable result set.');
 	}
 
-	const normalizedNames = new Set(expectedNames ?? []);
 	const match =
 		candidate.resultSets.find(
 			(resultSet) =>
-				normalizedNames.size > 0 &&
-				typeof resultSet.name === 'string' &&
-				normalizedNames.has(resultSet.name) &&
+				matchesName(resultSet.name) &&
 				Array.isArray(resultSet.headers) &&
 				Array.isArray(resultSet.rowSet)
 		) ??
-		candidate.resultSets.find((resultSet) => Array.isArray(resultSet.headers) && Array.isArray(resultSet.rowSet));
+		(requireName ? undefined : candidate.resultSets.find((resultSet) => Array.isArray(resultSet.headers) && Array.isArray(resultSet.rowSet)));
 
 	if (!match || !Array.isArray(match.headers) || !Array.isArray(match.rowSet)) {
 		throw new SemanticExtractionError('Payload does not contain a readable result set.');
@@ -125,6 +125,16 @@ function getColumnIndex(headers: string[], columnName: string): number {
 		throw new SemanticExtractionError(`Missing expected column '${columnName}'.`);
 	}
 	return index;
+}
+
+/** A player traded during the season can have multiple team rows and one full-season aggregate. */
+function findCareerSeasonRow(resultSet: ResultSet, season: string, subject: string): unknown[] {
+	const seasonIndex = getColumnIndex(resultSet.headers, 'SEASON_ID');
+	const teamIndex = resultSet.headers.indexOf('TEAM_ID');
+	const rows = resultSet.rowSet.filter((row) => String(row[seasonIndex]) === season);
+	const fullSeason = rows.length === 1 ? rows[0] : rows.find((row) => String(row[teamIndex]) === '0');
+	if (!fullSeason) throw new SemanticExtractionError(`No complete ${season} regular-season row was available for ${subject}.`);
+	return fullSeason;
 }
 
 function sortRowsByDirection<T extends StatsQueryRow>(rows: T[], direction: 'asc' | 'desc'): T[] {
@@ -237,11 +247,15 @@ export function extractPlayerLookupRow(
 	subject: { playerId: string; playerName: string },
 	metrics: string[],
 	season: string,
-	seasonType: string
+	seasonType: string,
+	source: 'league' | 'career' = 'league'
 ): StatsQueryResult {
-	const resultSet = extractResultSet(payload, ['LeagueDashPlayerStats']);
+	const isCareer = source === 'career';
+	const resultSet = isCareer ? extractResultSet(payload, ['SeasonTotalsRegularSeason'], true) : extractResultSet(payload, ['LeagueDashPlayerStats']);
 	const playerIdIndex = getColumnIndex(resultSet.headers, 'PLAYER_ID');
-	const seasonRow = resultSet.rowSet.find((row) => String(row[playerIdIndex] ?? '') === subject.playerId);
+	const seasonRow = isCareer
+		? findCareerSeasonRow({ ...resultSet, rowSet: resultSet.rowSet.filter((row) => String(row[playerIdIndex]) === subject.playerId) }, season, subject.playerName)
+		: resultSet.rowSet.find((row) => String(row[playerIdIndex]) === subject.playerId);
 
 	if (!seasonRow) {
 		throw new SemanticExtractionError(`No season row could be resolved for ${subject.playerName}.`);
@@ -261,7 +275,7 @@ export function extractPlayerLookupRow(
 		}
 
 		const metricIndex = getColumnIndex(resultSet.headers, columnName);
-		row[metric] = normalizeNumber(seasonRow[metricIndex] ?? 0);
+		row[metric] = normalizeNumber(isCareer ? seasonRow[metricIndex] : seasonRow[metricIndex] ?? 0);
 	}
 
 	return {
@@ -389,14 +403,8 @@ export function extractPlayerComparisonRows(
 	const rows: StatsQueryRow[] = [];
 
 	for (const subjectPayload of subjectPayloads) {
-		const resultSet = extractResultSet(subjectPayload.payload, ['SeasonTotalsRegularSeason']);
-		const seasonIndex = getColumnIndex(resultSet.headers, 'SEASON_ID');
-		const seasonRow =
-			resultSet.rowSet.find((row) => String(row[seasonIndex] ?? '') === season) ?? resultSet.rowSet[resultSet.rowSet.length - 1];
-
-		if (!seasonRow) {
-			throw new SemanticExtractionError(`No season row could be resolved for ${subjectPayload.subject}.`);
-		}
+		const resultSet = extractResultSet(subjectPayload.payload, ['SeasonTotalsRegularSeason'], true);
+		const seasonRow = findCareerSeasonRow(resultSet, season, subjectPayload.subject);
 
 		for (const metric of metrics) {
 			const columnName = PLAYER_METRIC_COLUMNS[metric];
@@ -408,7 +416,7 @@ export function extractPlayerComparisonRows(
 			rows.push({
 				subject: subjectPayload.subject,
 				metric,
-				value: normalizeNumber(seasonRow[metricIndex] ?? 0)
+				value: normalizeNumber(seasonRow[metricIndex])
 			});
 		}
 	}

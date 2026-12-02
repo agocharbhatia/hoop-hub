@@ -542,7 +542,8 @@ export function isSupportedSemanticMetric(
 }
 
 export function validateSemanticCapabilityQueryShape(
-	query: Pick<SemanticQuery, 'operation' | 'entity' | 'subject' | 'metrics' | 'filters' | 'outputMode'>
+	query: Pick<SemanticQuery, 'operation' | 'entity' | 'subject' | 'metrics' | 'filters' | 'outputMode'>,
+	options: { allowPlayerSeasonHistory?: boolean } = {}
 ): ValidationResult<typeof query> {
 	const capabilities = getPublicSemanticCapabilities();
 
@@ -584,9 +585,12 @@ export function validateSemanticCapabilityQueryShape(
 		};
 	}
 
+	const canReadPlayerSeason = options.allowPlayerSeasonHistory && query.entity === 'player' &&
+		(query.operation === 'lookup' || query.operation === 'compare');
 	if (
 		query.filters.season !== undefined &&
 		query.filters.season !== null &&
+		!(canReadPlayerSeason && /^(?:19|20)\d{2}-\d{2}$/.test(query.filters.season)) &&
 		!SUPPORTED_SEASONS.includes(query.filters.season as (typeof SUPPORTED_SEASONS)[number])
 	) {
 		return {

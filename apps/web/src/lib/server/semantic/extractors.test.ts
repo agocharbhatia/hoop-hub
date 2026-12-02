@@ -67,6 +67,20 @@ describe('semantic extractors', () => {
 		assert.equal(result.rows[0]?.subject, 'Stephen Curry');
 	});
 
+	test('compares the full-season row for a traded player and rejects unavailable seasons', () => {
+		const subject = { subject: 'Traded player', payload: { resultSets: [
+			{ name: 'SeasonTotalsRegularSeason', headers: ['SEASON_ID', 'TEAM_ID', 'PTS'],
+				rowSet: [['2023-24', 1, 8], ['2024-25', 2, 10], ['2024-25', 0, 15], ['2024-25', 3, 20]] },
+			{ name: 'SeasonTotalsPostSeason', headers: ['SEASON_ID', 'TEAM_ID', 'PTS'],
+				rowSet: [['2025-26', 3, 99]] }
+		] } };
+		assert.deepEqual(extractPlayerComparisonRows([subject], ['pts'], '2024-25').rows, [
+			{ subject: 'Traded player', metric: 'pts', value: 15 }
+		]);
+		assert.throws(() => extractPlayerComparisonRows([subject], ['pts'], '2025-26'), /2025-26/);
+		assert.throws(() => extractPlayerComparisonRows([{ ...subject, payload: { resultSets: subject.payload.resultSets.slice(1) } }], ['pts'], '2025-26'), /result set/);
+	});
+
 	test('extracts team ranking rows from team stats fixtures', () => {
 		const payload = loadFixture('leaguedashteamstats.json');
 		const result = extractTeamRankingRows(payload, 'drtg', 3, null);

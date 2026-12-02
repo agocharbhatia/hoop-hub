@@ -14,7 +14,7 @@ import type {
 	StatsQueryStatus,
 	StatsQueryWarning
 } from '$lib/contracts/semantic-query';
-import { fetchStatsEndpointWithCache, type EndpointFetchRequest, type EndpointFetchResult } from '$lib/server/data/adapters';
+import { fetchStatsEndpointWithCache, type EndpointFetchRequest, type EndpointFetchResult, type StatsEndpointFetcher } from '$lib/server/data/adapters';
 import { getEndpointCatalogEntry } from '$lib/server/data';
 import { normalizeMetricQuery, resolveMetrics, validateMetricsForIntent } from '$lib/server/metrics/resolve-metrics';
 import { resolveLatestStartedNbaSeason } from '$lib/server/season-intent';
@@ -525,7 +525,8 @@ function buildFallbackSourceCalls(endpointIds: string[]): TraceSourceCall[] {
 
 async function executeEndpointRequests(
 	requests: EndpointFetchRequest[],
-	now: Date
+	now: Date,
+	fetchEndpoint: StatsEndpointFetcher = (request) => fetchStatsEndpointWithCache({ ...request, allowLiveFetch: false })
 ): Promise<RetrievalOutcome> {
 	const sourceCalls: TraceSourceCall[] = [];
 	const citations: Citation[] = [];
@@ -547,11 +548,7 @@ async function executeEndpointRequests(
 	for (const request of requests) {
 		let result: EndpointFetchResult;
 		try {
-			result = await fetchStatsEndpointWithCache({
-				...request,
-				now,
-				allowLiveFetch: false
-			});
+			result = await fetchEndpoint({ ...request, now });
 		} catch (error) {
 			const fallback = buildFallbackSourceCalls([request.endpointId])[0];
 			result = {
@@ -1153,14 +1150,18 @@ function buildPlayerTrendRequest(plan: TrendPlan | PlayerSplitPlan): EndpointFet
 }
 
 function buildPlayerComparisonRequests(plan: ComparisonPlan): EndpointFetchRequest[] {
-	return plan.subjects.map((subject) => ({
+	return plan.subjects.map((subject) => buildPlayerCareerStatsRequest(subject.id));
+}
+
+function buildPlayerCareerStatsRequest(playerId: string): EndpointFetchRequest {
+	return {
 		endpointId: 'playercareerstats',
 		params: {
 			PerMode: 'PerGame',
-			PlayerID: subject.id,
+			PlayerID: playerId,
 			LeagueID: ''
 		}
-	}));
+	};
 }
 
 function buildTeamRankingRequest(plan: TeamRankingPlan): EndpointFetchRequest {
@@ -1442,16 +1443,17 @@ function buildMissingLookupRowWarning(plan: ExecutionPlan, retrieval: RetrievalO
 
 function parseExecutionResult(plan: ExecutionPlan, retrieval: RetrievalOutcome): StatsQueryResult {
 	if (plan.type === 'player_lookup') {
-		const payload = retrieval.responses[0]?.result.payload;
+		const source = retrieval.responses[0];
 		return extractPlayerLookupRow(
-			payload,
+			source?.result.payload,
 			{
 				playerId: plan.subject.id,
 				playerName: plan.subject.name
 			},
 			plan.query.metrics,
 			plan.season,
-			plan.query.filters.seasonType ?? 'Regular Season'
+			plan.query.filters.seasonType ?? 'Regular Season',
+			source?.request.endpointId === 'playercareerstats' ? 'career' : 'league'
 		);
 	}
 
@@ -1718,7 +1720,7 @@ export function validateChatSemanticQueryRequest(input: unknown): ValidationResu
 /**
  * Validates the public structured contract so the core lookup tool stays deterministic for the caller.
  */
-export function validateSemanticQueryRequest(input: unknown): ValidationResult<SemanticQueryRequest> {
+export function validateSemanticQueryRequest(input: unknown, options: { allowPlayerSeasonHistory?: boolean } = {}): ValidationResult<SemanticQueryRequest> {
 	if (!isPlainObject(input)) {
 		return { ok: false, error: 'Request body must be a JSON object.' };
 	}
@@ -1780,9 +1782,9 @@ export function validateSemanticQueryRequest(input: unknown): ValidationResult<S
 		return limit;
 	}
 
-	const options = normalizeOptions(input.options);
-	if (!options.ok) {
-		return options;
+	const requestOptions = normalizeOptions(input.options);
+	if (!requestOptions.ok) {
+		return requestOptions;
 	}
 
 	if (entity === 'player') {
@@ -1808,7 +1810,7 @@ export function validateSemanticQueryRequest(input: unknown): ValidationResult<S
 		metrics: metrics.value,
 		filters: filters.value,
 		outputMode: outputMode.value
-	});
+	}, options);
 	if (!capabilityValidation.ok) {
 		return capabilityValidation;
 	}
@@ -1834,7 +1836,9 @@ export function validateSemanticQueryRequest(input: unknown): ValidationResult<S
 /**
  * Executes supported semantic queries directly against NBA endpoint payloads and returns structured rows.
  */
-export async function executeSemanticQuery(request: SemanticQueryRequest, now: Date = new Date()): Promise<StatsQueryResponse> {
+export async function executeSemanticQuery(
+	request: SemanticQueryRequest, now: Date = new Date(), playerSeasonFetcher?: StatsEndpointFetcher
+): Promise<StatsQueryResponse> {
 	const normalizedQuestion = normalizeQuestion(request.question ?? buildTraceQuestion(request.query));
 	const traceId = crypto.randomUUID();
 	const planningStartedAt = performance.now();
@@ -1863,7 +1867,15 @@ export async function executeSemanticQuery(request: SemanticQueryRequest, now: D
 		return makeResponse(analysis.type, null, [], analysis.resolvedQuery, 'nightly', [], [analysis.warning], traceId);
 	}
 
-	const retrieval = await executeEndpointRequests(buildEndpointRequests(analysis), now);
+	const careerLookup = playerSeasonFetcher && analysis.type === 'player_lookup' ? [buildPlayerCareerStatsRequest(analysis.subject.id)] : undefined;
+	// Historical league-wide rows can disagree with the player's official season line.
+	const requests = careerLookup && analysis.season !== resolveCurrentSeason(now) ? careerLookup : buildEndpointRequests(analysis);
+	let retrieval = await executeEndpointRequests(requests, now);
+	// The chat runtime can fill a gap in the nightly store using the same verified player and season.
+	if (playerSeasonFetcher && (analysis.type === 'player_lookup' || analysis.type === 'player_comparison') &&
+		retrieval.responses.some(({ result }) => result.payload === null)) {
+		retrieval = await executeEndpointRequests(careerLookup ?? requests, now, playerSeasonFetcher);
+	}
 	const computeStartedAt = performance.now();
 	const missingPayloadWarning = buildMissingPayloadWarning(retrieval);
 	const missingLookupRowWarning = buildMissingLookupRowWarning(analysis, retrieval);

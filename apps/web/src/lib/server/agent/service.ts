@@ -96,6 +96,7 @@ const DEFAULT_WALL_CLOCK_MS = 60_000;
 const MAX_RESULT_SET_ROWS = 150;
 const MAX_AGGREGATE_GROUPS = 100;
 const MAX_SELECTED_ROWS = 500;
+const MAX_SHOT_CHART_ROWS = 3_000;
 const TOOL_NAMES: QueryAnswerAgentToolName[] = [
 	'compare_splits',
 	'resolve_players',
@@ -170,6 +171,7 @@ type AggregationOperator = (typeof AGGREGATION_OPERATORS)[number];
 
 type AggregateEndpointRowsData = {
 	shootingExplorer?: ScatterChartArtifact;
+	shotChartRows?: StatsQueryRow[];
 	endpointId: string;
 	resultSetName: string;
 	totalRows: number;
@@ -308,7 +310,6 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 	const maxToolIterations = dependencies.maxToolIterations ?? DEFAULT_MAX_TOOL_ITERATIONS;
 	const wallClockMs = dependencies.wallClockMs ?? DEFAULT_WALL_CLOCK_MS;
 	const clock = dependencies.clock ?? { nowMs: () => performance.now() };
-	const semanticExecutor = dependencies.semanticExecutor ?? ((request) => executeSemanticQuery(request, dependencies.now?.() ?? new Date()));
 	const sessions = dependencies.sessionStore ?? querySessionStore;
 	const providerFetcher = dependencies.providerFetcher ?? createDataProviderFetcher({ nbaFetcher: dependencies.endpointFetcher });
 
@@ -327,6 +328,7 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 			const runDependencies = { ...dependencies, endpointFetcher: createRunEndpointFetcher(dependencies.endpointFetcher, signal,
 				(endpointId) => emitProgress('fetching', describeEndpointActivity(endpointId))),
 				providerFetcher: createRunProviderFetcher(providerFetcher, signal, (datasetId) => emitProgress('fetching', describeProviderActivity(datasetId))) };
+			const semanticExecutor = dependencies.semanticExecutor ?? ((request) => executeSemanticQuery(request, referenceDate, runDependencies.endpointFetcher));
 			const traceId = crypto.randomUUID();
 			const messages: DynamicAgentChatMessage[] = [
 				...buildSystemMessages(referenceDate),
@@ -353,7 +355,7 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 				semanticStatuses: [],
 				researchRequests: [],
 				requestedSeason: inferRequestedSeason(question, referenceDate),
-				allowMultipleSeasons: refinement?.kind === 'season_comparison' || new Set(question.match(/\b\d{4}-\d{2}\b/g) ?? []).size > 1 || /\bcompare\b.*\b(?:seasons?|last year)\b/i.test(question)
+				allowMultipleSeasons: refinement?.kind === 'season_comparison' || readRequestedSeasons(question).length > 1 || /\bcompare\b.*\b(?:seasons?|last year)\b/i.test(question)
 			};
 			let planningLatencyMs = 0;
 			let terminalResponse: DynamicAgentModelResponse | null = null;
@@ -516,7 +518,7 @@ export function createDynamicQueryAgent(dependencies: DynamicQueryAgentDependenc
 					reconcileFilteredShotCharts(
 						reconcileDefenderLeaderboardTables(
 							reconcilePlayerMatchupTables(
-								reconcileSemanticTables(finalOutput.artifacts, executionContext.toolResults),
+								reconcileSemanticTables(finalOutput.artifacts, executionContext.toolResults, question),
 								executionContext.toolResults
 							),
 							executionContext.toolResults
@@ -715,7 +717,7 @@ function buildProgressiveArtifacts(toolResults: QueryAnswerAgentToolResult[]): Q
 			if (isStatsQueryResponseWithResult(semanticData) && semanticData.result) seeds.push(presentTable({ type: 'table', shape: semanticData.result.shape, columns: [...semanticData.result.columns], rows: semanticData.result.rows.map((row) => ({ ...row })) }, semanticTableIntent(semanticData)));
 			return seeds;
 		}
-		if (result.toolName === 'aggregate_endpoint_rows' && isStringArray(data.selectedColumns) && Array.isArray(data.selectedRows) && data.selectedRows.every(isStatsRow) && data.selectedRows.length) {
+		if (result.toolName === 'aggregate_endpoint_rows' && !data.shotChartRows && isStringArray(data.selectedColumns) && Array.isArray(data.selectedRows) && data.selectedRows.every(isStatsRow) && data.selectedRows.length) {
 			seeds.push({ type: 'table', shape: 'comparison', columns: [...data.selectedColumns], rows: data.selectedRows.map((row) => ({ ...row })),
 				source: { toolName: 'aggregate_endpoint_rows', endpointId: String(data.endpointId), resultSetName: String(data.resultSetName), request: structuredClone(result.request), sampled: data.selectedRowsTruncated === true } });
 		}
@@ -763,7 +765,7 @@ function buildSystemMessages(now: Date): DynamicAgentChatMessage[] {
 		},
 		{
 			role: 'system',
-			content: `Use execute_semantic_query for supported stored-data questions before assembling raw endpoints manually. It is the canonical typed query representation for player/team lookups, rankings, trends, player splits, comparisons, standings, and team games. Its capabilities are: ${JSON.stringify(getPublicSemanticCapabilities())}`
+			content: `Use execute_semantic_query for supported stored-data questions before assembling raw endpoints manually. It is the canonical typed query representation for player/team lookups, rankings, trends, player splits, comparisons, standings, and team games. Player lookup and comparison accept exact past seasons in YYYY-YY form and can retrieve the scoped NBA data if no stored snapshot exists. Always pass the requested season. Other capabilities are: ${JSON.stringify(getPublicSemanticCapabilities())}`
 		},
 		{
 			role: 'system',
@@ -1498,12 +1500,17 @@ async function executeToolCall(
 	};
 }
 
-/** Keeps model reasoning independent of playlist size while the server retains every exact artifact row. */
+/** Keep large chart and video populations available to rendering without putting every event in the model context. */
 function buildModelToolResponse(toolName: QueryAnswerAgentToolName, response: { ok: boolean; data?: unknown; error?: string }): unknown {
-	if (toolName === 'aggregate_endpoint_rows' && response.ok && isPlainObject(response.data) && response.data.shootingExplorer) {
-		const { shootingExplorer, ...data } = response.data;
-		const plot = shootingExplorer as ScatterChartArtifact;
-		return { ...response, data: { ...data, shootingExplorer: { title: plot.title, populationCount: plot.points.length, qualification: plot.qualification, scope: plot.scope }, artifactsProvidedByServer: ['scatter_chart'] } };
+	if (toolName === 'aggregate_endpoint_rows' && response.ok && isPlainObject(response.data) && (response.data.shootingExplorer || response.data.shotChartRows)) {
+		const { shootingExplorer, shotChartRows, ...data } = response.data;
+		const plot = shootingExplorer as ScatterChartArtifact | undefined;
+		return { ...response, data: {
+			...data,
+			...(plot ? { shootingExplorer: { title: plot.title, populationCount: plot.points.length, qualification: plot.qualification, scope: plot.scope } } : {}),
+			...(Array.isArray(shotChartRows) ? { chartRows: shotChartRows.length, selectedRows: Array.isArray(data.selectedRows) ? data.selectedRows.slice(0, 12) : [] } : {}),
+			artifactsProvidedByServer: [...(plot ? ['scatter_chart'] : []), ...(shotChartRows ? ['shot_chart'] : [])]
+		} };
 	}
 	if (toolName !== 'find_video_clips' || !response.ok || !isPlainObject(response.data)) return response;
 	const data = Object.fromEntries(Object.entries(response.data).filter(([key]) => !['clips', 'researchRows', 'joinedEventIds'].includes(key)));
@@ -1546,7 +1553,7 @@ function parseToolRequest(toolCall: DynamicAgentToolCall, now: Date = new Date()
 		const rawFilters = isPlainObject(rawArguments.query) && isPlainObject(rawArguments.query.filters) ? rawArguments.query.filters : null;
 		const explicitCurrentSeason = Boolean(rawFilters && (rawFilters.season === 'current' || rawFilters.season === seasonForDate(now)));
 		if (rawFilters && explicitCurrentSeason) rawFilters.season = null;
-		const validation = validateSemanticQueryRequest(rawArguments);
+		const validation = validateSemanticQueryRequest(rawArguments, { allowPlayerSeasonHistory: true });
 		if (!validation.ok) {
 			return { ok: false, toolName, request: rawArguments, error: validation.error };
 		}
@@ -1723,10 +1730,15 @@ function applyRequestedSeason(
 }
 
 function inferRequestedSeason(question: string, now: Date): string | null {
-	const seasons = [...new Set(question.match(/\b\d{4}-\d{2}\b/g) ?? [])];
+	const seasons = readRequestedSeasons(question);
 	if (seasons.length === 1) return seasons[0];
 	if (seasons.length === 0 && /\b(?:this|current) (?:nba )?(?:season|year)\b/i.test(question)) return seasonForDate(now);
 	return null;
+}
+
+function readRequestedSeasons(question: string): string[] {
+	const seasons = question.matchAll(/\b(\d{4})\s*[-\u2010-\u2015]\s*(\d{2})\b/g);
+	return [...new Set(Array.from(seasons, ([, year, nextYear]) => `${year}-${nextYear}`))];
 }
 
 function seasonForDate(now: Date): string {
@@ -3114,6 +3126,10 @@ function aggregateResultSetRows(
 	const shootingFilters = filters.filters.filter(filter => !(filter.column === 'FG3A' && ['gte', 'gt'].includes(filter.op)));
 	const groups = new Map<string, AggregateGroupState>();
 	const selectedRows: StatsQueryRow[] = [];
+	const shotChartRows: StatsQueryRow[] | undefined = isShotSelection && request.endpointId === 'shotchartdetail' && !request.orderBy &&
+		[request.params.PlayerID, request.params.TeamID, request.params.GameID].some((id) => Number(id) > 0) &&
+		/\b(?:shot[\s-]*(?:charts?|maps?)|heat[\s-]*maps?)\b/i.test(question) &&
+		!/\b(?:sample of|sampled|first \d+ (?:shots|attempts))\b/i.test(question) ? [] : undefined;
 	const orderedRows: OrderedEndpointRow[] = [];
 	const rowLimit = request.rowLimit ?? 0;
 	const compareRows = (left: OrderedEndpointRow, right: OrderedEndpointRow) => compareOrderedEndpointRows(left, right, request.orderBy?.direction ?? 'asc');
@@ -3127,8 +3143,10 @@ function aggregateResultSetRows(
 		matchedRows += 1;
 		if (orderColumn?.ok && rowLimit > 0) {
 			retainOrderedEndpointRow(orderedRows, { row, sourceIndex, value: normalizeOrderValue(row[orderColumn.header.index]) }, rowLimit, compareRows);
-		} else if (selectedRows.length < rowLimit) {
-			selectedRows.push(projectSelectedRow(row, selectedColumns.columns));
+		} else if (selectedRows.length < rowLimit || (shotChartRows && shotChartRows.length < MAX_SHOT_CHART_ROWS)) {
+			const projected = projectSelectedRow(row, selectedColumns.columns);
+			if (selectedRows.length < rowLimit) selectedRows.push(projected);
+			if (shotChartRows && shotChartRows.length < MAX_SHOT_CHART_ROWS) shotChartRows.push(projected);
 		}
 		const groupState = getAggregateGroupState(groups, row, groupColumns.columns, aggregations.aggregations);
 		groupState.rowCount += 1;
@@ -3151,6 +3169,7 @@ function aggregateResultSetRows(
 		ok: true,
 		data: {
 			...(shootingExplorer ? { shootingExplorer } : {}),
+			...(shotChartRows ? { shotChartRows } : {}),
 			endpointId: result.endpointId,
 			resultSetName: resultSet.name,
 			totalRows: resultSet.rowCount,
@@ -3852,9 +3871,10 @@ function readVideoPlaylistClips(
 }
 
 function reconcileFilteredShotCharts(artifacts: QueryAnswerArtifact[], toolResults: QueryAnswerAgentToolResult[]): QueryAnswerArtifact[] {
-	// Custom clip research owns a complete shot population even when narration omits its server-built chart.
+	// Keep verified shot evidence in the final response even when narration leaves out the artifact.
 	if (!artifacts.some((artifact) => artifact.type === 'shot_chart') && toolResults.some((result) =>
-		result.toolName === 'find_video_clips' && result.response.ok && isPlainObject(result.response.data) && Array.isArray(result.response.data.researchRows))) {
+		result.response.ok && isPlainObject(result.response.data) &&
+		(Array.isArray(result.response.data.researchRows) || Array.isArray(result.response.data.shotChartRows)))) {
 		artifacts = [...artifacts, { type: 'shot_chart', title: 'Matching shot attempts', shots: [] }];
 	}
 	const requestedCharts = artifacts.filter((artifact) => artifact.type === 'shot_chart');
@@ -3863,6 +3883,9 @@ function reconcileFilteredShotCharts(artifacts: QueryAnswerArtifact[], toolResul
 	for (const result of toolResults) {
 		const rows = findLatestShotChartRows([result]);
 		if (!rows || !isPlainObject(result.response.data)) continue;
+		const data = result.response.data;
+		const sampled = result.toolName === 'aggregate_endpoint_rows' &&
+			(Array.isArray(data.shotChartRows) ? Number(data.matchedRows) > rows.length : data.selectedRowsTruncated === true);
 		const splitResults = requestedCharts.length > 1 && result.toolName === 'aggregate_endpoint_rows' &&
 			Array.isArray(result.request.groupBy) && result.request.groupBy.some((column) => normalizeLookupKey(String(column)) === 'shot_made_flag');
 		for (const outcome of splitResults ? ['made', 'missed'] as const : [undefined]) {
@@ -3880,7 +3903,7 @@ function reconcileFilteredShotCharts(artifacts: QueryAnswerArtifact[], toolResul
 					toolName: result.toolName === 'find_video_clips' ? 'find_video_clips' : 'aggregate_endpoint_rows',
 					endpointId: 'shotchartdetail', resultSetName: String(result.response.data.resultSetName ?? 'Shot_Chart_Detail'),
 					request: structuredClone(result.request), population: scope,
-					sampled: result.toolName === 'aggregate_endpoint_rows' && result.response.data.selectedRowsTruncated === true
+					sampled: sampled || shots.length !== populationRows.length
 				}
 			};
 			if (!(chart.source?.sampled && populations.get(signature)?.source?.toolName === 'find_video_clips')) populations.set(signature, chart);
@@ -3997,26 +4020,23 @@ function semanticTableIntent(response: StatsQueryResponse): TableDisplayIntent {
 
 function reconcileSemanticTables(
 	artifacts: QueryAnswerArtifact[],
-	toolResults: QueryAnswerAgentToolResult[]
+	toolResults: QueryAnswerAgentToolResult[],
+	question: string
 ): QueryAnswerArtifact[] {
-	const results = toolResults
+	const tables = toolResults
 		.filter((toolResult) => toolResult.toolName === 'execute_semantic_query' && toolResult.response.ok)
 		.map((toolResult) => toolResult.response.data)
-		.filter(isStatsQueryResponseWithResult);
-	let resultIndex = 0;
-
-	return artifacts.map((artifact) => {
-		if (artifact.type !== 'table') return artifact;
-		const response = results[resultIndex];
-		if (!response?.result) return artifact;
-		resultIndex += 1;
-		return presentTable({
+		.filter(isStatsQueryResponseWithResult)
+		.flatMap((response) => response.result ? [presentTable({
 			type: 'table',
 			shape: response.result.shape,
 			columns: [...response.result.columns],
 			rows: response.result.rows.map((row) => ({ ...row }))
-		}, semanticTableIntent(response));
-	});
+		}, semanticTableIntent(response))] : []);
+	let resultIndex = 0;
+
+	const reconciled = artifacts.map((artifact) => artifact.type === 'table' && resultIndex < tables.length ? tables[resultIndex++] : artifact);
+	return /\btables?\b/i.test(question) ? [...reconciled, ...tables.slice(resultIndex)] : reconciled;
 }
 
 /** Prevents model-authored rankings from changing a server-selected population or its measured values. */
@@ -4095,13 +4115,11 @@ function reconcilePlayerMatchupTables(
 		.reverse()
 		.find((toolResult) => toolResult.toolName === 'analyze_player_matchup' && toolResult.response.ok)?.response.data;
 	if (!isPlayerMatchupData(matchup) || !matchup.found || matchup.rows.length === 0) return artifacts;
-	const tableIndex = artifacts.findIndex((artifact) => artifact.type === 'table');
-	if (tableIndex < 0) return artifacts;
-	return artifacts.map((artifact, index) =>
-		index === tableIndex
-			? { type: 'table', shape: 'comparison', columns: [...matchup.columns], rows: matchup.rows.map((row) => ({ ...row })) }
-			: artifact
-	);
+	const table: QueryAnswerArtifact = { type: 'table', shape: 'comparison', columns: [...matchup.columns], rows: matchup.rows.map((row) => ({ ...row })) };
+	const otherData = toolResults.some((result) => result.response.ok && !['analyze_player_matchup', 'resolve_players', 'resolve_teams'].includes(result.toolName));
+	const tableIndex = artifacts.findIndex((artifact) => artifact.type === 'table' &&
+		(!otherData || artifact.columns.some((column) => matchup.columns.includes(column))));
+	return tableIndex < 0 ? [...artifacts, table] : artifacts.map((artifact, index) => index === tableIndex ? table : artifact);
 }
 
 function reconcileDefenderLeaderboardTables(
@@ -4185,7 +4203,7 @@ function findLatestShotChartRows(toolResults: QueryAnswerAgentToolResult[]): Sta
 			continue;
 		}
 		const columns = result.response.data.selectedColumns;
-		const rows = result.response.data.selectedRows;
+		const rows = result.response.data.shotChartRows ?? result.response.data.selectedRows;
 		if (!isStringArray(columns) || !Array.isArray(rows)) {
 			continue;
 		}

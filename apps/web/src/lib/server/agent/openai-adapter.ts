@@ -28,7 +28,8 @@ export function createOpenAIDynamicAgentAdapter(options: { maxCompletionTokens?:
 		throw new Error('OPENAI_AGENT_MODEL or OPENAI_PLANNER_MODEL is required for dynamic agent runtime.');
 	}
 
-	const client = new OpenAI({ apiKey, timeout: options.timeoutMs ?? 45_000, maxRetries: options.maxRetries ?? 0 });
+	// A short provider failure can recover within the research request's existing abort deadline.
+	const client = new OpenAI({ apiKey, timeout: options.timeoutMs ?? 45_000, maxRetries: options.maxRetries ?? 1 });
 
 	return {
 		supportsDirectFinalAnswer: true,

@@ -120,11 +120,25 @@ test('season comparison deduplicates empty aggregate and clip populations while 
 test('a capped aggregate plot is explicitly sampled and retains its exact selected rows', async () => {
 	const response = await fixtureAgent([toolTurn([{ name: 'aggregate_endpoint_rows', request: { ...aggregateRequest(), rowLimit: 1 } }]),
 		{ content: null, toolCalls: [] }, finalTurn([{ type: 'shot_chart', title: 'Scoped sample', shots: [] }])
-	]).answerQuestion('Show a mid-range shot chart.');
+	]).answerQuestion('Show a sample of the mid-range shots.');
 	const chart = response.artifacts.find((artifact) => artifact.type === 'shot_chart');
 	if (chart?.type !== 'shot_chart') assert.fail('Missing sampled chart');
 	assert.equal(chart.source?.sampled, true);
 	assert.deepEqual(chart.shots.map((shot) => shot.eventId), ['7']);
+});
+
+test('a full-season player chart uses the complete matching population even if the narration omits it', async () => {
+	const seasonShots = Array.from({ length: 1063 }, (_, index) => [
+		'0022400001', index + 1, '20241231', '1630567', 4, index % 100, 150, Number(index < 474), 'Mid-Range', 'Pullup Jump Shot', '2PT Field Goal'
+	]);
+	const response = await fixtureAgent([toolTurn([{ name: 'aggregate_endpoint_rows', request: aggregateRequest() }]), finalTurn([])], seasonShots)
+		.answerQuestion('Show Scottie Barnes’ 2024-25 regular-season mid-range shot chart and heatmap.');
+	const chart = response.artifacts.find((artifact) => artifact.type === 'shot_chart');
+	assert.ok(chart);
+	assert.equal(chart.shots.length, 1063);
+	assert.equal(chart.shots.filter((shot) => shot.made).length, 474);
+	assert.equal(chart.shots.at(-1)?.eventId, '1063');
+	assert.equal(chart.source?.sampled, false);
 });
 
 test('full same-scope custom research supersedes a capped plot only with provable event containment', async () => {

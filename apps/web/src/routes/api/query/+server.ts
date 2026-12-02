@@ -1,4 +1,4 @@
-import { admitResearch, guardModel } from '$lib/server/beta/limits';
+import { guardModel, runResearch } from '$lib/server/beta/limits';
 import { BetaError } from '$lib/server/beta/config';
 import { json } from '@sveltejs/kit';
 import type { QueryAnswerResponse } from '$lib/contracts/answer-response';
@@ -95,16 +95,20 @@ export const POST: RequestHandler = async ({ request }) => {
 
 	try {
 		const dependencies = await getDependencies();
-		const admission = admitResearch();
-		const guarded: QueryRouteRuntime = { answerQuestion: (question, options) => admission.run(async () => {
-			try { return await dependencies.answerQuestion(question, options); } finally { admission.release(); }
-		}) };
+		const guarded: QueryRouteRuntime = {
+			answerQuestion: (question, options) => runResearch(() => dependencies.answerQuestion(question, options), {
+				sessionId: options?.sessionId,
+				signal: options?.signal,
+				onQueued: () => options?.onProgress?.({ stage: 'planning', message: 'Waiting for a research slot', completedTools: 0, elapsedMs: 0 })
+			})
+		};
 		if (request.headers.get('accept')?.includes('text/event-stream')) return streamResearchAnswer(guarded, parsed.value, request.signal);
 		const answer = await guarded.answerQuestion(parsed.value.question, { sessionId: parsed.value.sessionId, signal: request.signal });
 		return json(answer, { status: 200 });
 	} catch (error) {
 		if (error instanceof BetaError) return json({ error: error.message, code: error.code }, { status: error.status, headers: error.retryAfter ? { 'Retry-After': String(error.retryAfter) } : {} });
 		if (error instanceof QuerySessionExpiredError) return json({ error: error.message, code: 'session_expired' }, { status: 409 });
+		if (request.signal.aborted) return new Response(null, { status: 499 });
 		console.error('Unexpected dynamic query handler error:', describeQueryError(error));
 		return json({ error: 'Internal server error.' }, { status: 500 });
 	}

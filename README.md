@@ -38,7 +38,7 @@ The model chooses tools. The server checks the query filters, calculates support
 | Charts and clips must match. | Filter shots, then join video by `(gameId, eventId)`. Missing footage does not change the shooting denominator. | [Exact shot/video joins](apps/web/src/lib/server/agent/custom-shot-clips.ts), [coverage regressions](apps/web/src/lib/server/agent/clip-research.test.ts) |
 | Queries can repeat work or outlive the user's request. | Reuse identical requests within an answer. Run independent tools in batches of three. Cancel model and data requests when the user stops. | [Request reuse and cancellation](apps/web/src/lib/server/agent/query-runtime.ts), [runtime tests](apps/web/src/lib/server/agent/query-runtime.test.ts) |
 | Data sources fail or rate-limit requests. | Versioned caches track sources and freshness. Nightly data jobs resume per request. Audits check payload hashes and cache consistency. | [Provider recovery](apps/web/src/lib/server/data/providers/client.ts), [nightly bootstrap](apps/web/src/lib/server/nightly/bootstrap-service.ts), [data health](apps/web/src/lib/server/nightly/data-health.ts) |
-| Users must only access their own research. | Check ownership of saved research, boards, traces, feedback, and exports. Limit work per user and across the server. | [Ownership tests](apps/web/src/lib/server/beta/ownership.test.ts), [board isolation](apps/web/src/lib/server/research/boards.test.ts), [admission controls](apps/web/src/lib/server/beta/limits.ts) |
+| Users must only access their own research. | Check ownership of saved research, boards, traces, feedback, and exports. | [Ownership tests](apps/web/src/lib/server/beta/ownership.test.ts), [board isolation](apps/web/src/lib/server/research/boards.test.ts) |
 
 Details: [architecture](docs/architecture.md) and [engineering tests](docs/engineering-evidence.md).
 
@@ -109,7 +109,7 @@ Default tests and agent evaluations run offline without API keys. They run scrip
 
 ## Limits
 
-The app runs as one process with SQLite. The export queue and concurrency limits live in that process. Running multiple replicas would need shared job and request coordination. Production throughput and availability have not been benchmarked.
+The app runs as one process with SQLite. Public visitors have no per-account question quotas. [Research requests](apps/web/src/lib/server/beta/limits.ts) wait for a worker during bursts, and clip exports use a separate queue. Multiple replicas would need shared job and request coordination. Production throughput and availability have not been benchmarked.
 
 NBA data and video availability depend on the source and network. Matchup stats cannot identify the defender in an individual clip. The app flags unsupported filters and missing data. Server calculations cover supported stats; generated text can still be wrong.
 

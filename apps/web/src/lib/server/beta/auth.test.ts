@@ -15,14 +15,24 @@ function fixture() { const data = new DataStore({ dbPath: ':memory:' }); return 
 test('public visitors receive separate persistent identities and expiring opaque sessions', () => {
 	const { data, store } = fixture();
 	try {
-		const first = createGuest('192.0.2.1', store, 1000);
-		const second = createGuest('192.0.2.1', store, 1000);
+		const first = createGuest(store, 1000);
+		const second = createGuest(store, 1000);
 		assert.notEqual(first.principal.userId, second.principal.userId);
 		assert.equal(first.principal.mode, 'public');
 		assert.equal(authenticate(first.token, new BetaStore(data), 2000)?.userId, first.principal.userId);
 		assert.equal(authenticate(first.token, store, 1000 + 15 * 86_400_000), null);
 		assert.equal(authenticate('forged', store, 2000), null);
 		assert.equal(store.db.query<{ token_hash: string }>('SELECT token_hash FROM beta_sessions WHERE user_id=?').get(first.principal.userId)?.token_hash === first.token, false);
+	} finally { data.close(); }
+});
+
+test('the operator can invite people after more than a hundred public visitors create workspaces', () => {
+	const { data, store } = fixture();
+	try {
+		for (let index = 0; index < 128; index++) createGuest(store);
+		const invitation = createInvite('new-user@example.com', 'New user', store);
+		assert.ok(invitation.userId);
+		assert.equal(store.db.query<{ count: number }>('SELECT COUNT(*) AS count FROM beta_users').get()?.count, 129);
 	} finally { data.close(); }
 });
 

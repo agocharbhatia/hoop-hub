@@ -980,7 +980,7 @@ describe('POST /api/stats/query', () => {
 							names: ['stephen curry', 'damian lillard']
 						},
 						metrics: ['pts'],
-						filters: {}
+						filters: { season: '2023-24' }
 					}
 				})
 			)
@@ -1001,7 +1001,7 @@ describe('POST /api/stats/query', () => {
 			ids: ['201939', '203081'],
 			names: ['Stephen Curry', 'Damian Lillard']
 		});
-		assert.equal(payload.provenance.resolvedQuery.filters.season, '2025-26');
+		assert.equal(payload.provenance.resolvedQuery.filters.season, '2023-24');
 		assert.equal(payload.provenance.resolvedQuery.filters.seasonType, 'Regular Season');
 	});
 });

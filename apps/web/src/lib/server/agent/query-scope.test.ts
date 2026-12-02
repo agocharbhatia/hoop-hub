@@ -6,6 +6,47 @@ import { createQuerySessionStore } from './query-session-store';
 import type { DynamicAgentModelResponse } from './types';
 
 describe('dynamic query scope', () => {
+	test('loads an explicitly requested historical player season and retains its verified table', async () => {
+		const query = { operation: 'lookup', entity: 'player', subject: { ids: ['203999'] }, metrics: ['pts', 'reb', 'ast'],
+			filters: { season: '2024-25', seasonType: 'Regular Season' }, outputMode: 'table' };
+		const scripted = [
+			call('execute_semantic_query', { query: { ...query, filters: { ...query.filters, season: '2023-24' } } }),
+			call('execute_semantic_query', { query }),
+			final([])
+		];
+		const fetched: string[] = [];
+		const agent = createDynamicQueryAgent({
+			model: { async complete() { return scripted.shift() ?? assert.fail('Unexpected model call'); } },
+			endpointFetcher: async ({ endpointId, params }) => {
+				fetched.push(endpointId);
+				assert.equal(params.PerMode, 'PerGame');
+				const career = endpointId === 'playercareerstats';
+				if (career) assert.equal(params.PlayerID, '203999');
+				return { endpointId, payload: { resultSets: [career ? {
+					name: 'SeasonTotalsRegularSeason', headers: ['PLAYER_ID', 'SEASON_ID', 'PTS', 'REB', 'AST'],
+					rowSet: [[203999, '2023-24', 26.4, 12.4, 9], [203999, '2024-25', 29.6, 12.7, 10.2]]
+				} : {
+					name: 'LeagueDashPlayerStats', headers: ['PLAYER_ID', 'PLAYER_NAME', 'PTS', 'REB', 'AST'],
+					rowSet: [[203999, 'Nikola Jokic', 29.6, 12.8, 10.2]]
+				}] }, cacheStatus: 'miss', sourceStatus: 'ok', latencyMs: 1, stale: false, isProvisional: false, parserVersion: 'test' };
+			},
+			playerDirectory: { ensureAvailable: () => ({ ok: true }), findByNameOrAlias: () => [] },
+			teamDirectory: { findByNameOrAlias: () => [] }, sessionStore: createQuerySessionStore(), now: () => new Date('2026-12-02T12:00:00Z')
+		});
+		const answer = await agent.answerQuestion('Show Nikola Jokic’s points, rebounds and assists per game in the 2024–25 regular season in a table.');
+		assert.deepEqual(fetched, ['playercareerstats']);
+		assert.equal(answer.status, 'ok');
+		assert.deepEqual(answer.effectiveScope?.seasons, ['2024-25']);
+		const rejected = answer.toolResults[0].response;
+		assert.ok('ok' in rejected && !rejected.ok);
+		assert.match(rejected.error ?? '', /would change the research scope/);
+		assert.match(answer.answer, /29\.6 PPG, 12\.7 RPG, 10\.2 APG/);
+		const table = answer.artifacts.find((artifact) => artifact.type === 'table');
+		assert.ok(table);
+		assert.deepEqual(table.rows.map(({ season, pts, reb, ast }) => ({ season, pts, reb, ast })),
+			[{ season: '2024-25', pts: 29.6, reb: 12.7, ast: 10.2 }]);
+	});
+
 	test('pins current season to the injected date, blocks season substitutions and removes recovered coverage warnings', async () => {
 		let fetched = 0;
 		let semanticSeason: string | null | undefined;
