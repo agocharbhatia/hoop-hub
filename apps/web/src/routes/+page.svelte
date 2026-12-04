@@ -60,7 +60,6 @@
 	const selectedTitle = $derived(savedSessions.find((session) => session.sessionId === sessionId)?.title ?? openedTitle);
 	const suggestions = $derived([
 		{ label: 'Compare 3-point shooters', text: 'Compare three-point volume and efficiency across NBA players in 2025-26, with at least 200 attempts. Show the scatterplot and qualified ranking.' },
-		{ label: 'Kawhi’s pull-up threes', text: 'Show all Kawhi Leonard pull-up three-point makes in 2025-26, with clips and a shot chart.' },
 		{ label: 'Curry’s shot map', text: 'Map Stephen Curry’s 2025-26 shots by zone. Show volume and field-goal percentage.' },
 		{ label: 'Recent form', text: 'Chart Nikola Jokić’s rebounds over his final ten games of 2025-26. Compare the first five with the last five.' },
 		{ label: 'Player comparison', text: 'Compare Luka Dončić and Shai Gilgeous-Alexander’s scoring over their final ten games of 2025-26, with charts.' },
